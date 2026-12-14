@@ -19,6 +19,7 @@ public class Channel {
     private String signalAddress;
     private BigDecimal scale;
     private BigDecimal offsetValue;
+    @jakarta.persistence.Column(name = "max_delay_s")
     private Integer maxDelayS;
 
     public Integer getId() { return id; }

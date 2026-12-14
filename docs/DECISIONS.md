@@ -87,3 +87,20 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     seconds or until stopped; the physics keeps running. One-shot effects started during it wait for its end.
 30. Published values are rounded (I_HV 0.01 A, U_LV 0.001 kV, temperatures 0.01 degC). No scenario writes a
     Bad StatusCode (none requires it); the OPC status check in processing is covered by unit tests.
+
+## ml-twin
+
+31. The top-oil model is physics-informed: a first-order IEC 60076-7 top-oil prior built only from the
+    spec features (ONAF/ONAN blended by `fans_on_share`, driven by `theta_a + steady_rise(K)` over the current
+    and the 3 lagged hours) plus Ridge or LightGBM fitted on the residual with the prior as an extra input.
+    A pure tree model reached MAE 0.18 degC but detected only 41 % of fan failures (trees saturate at K = 1.3).
+32. Synthetic data start on 2025-01-01T00:00Z; RNG `default_rng([seed, crc32(tsn), stream])`, so each TSN
+    and the anomaly set are separate simulations. 0.5 % missing minute values on all 5 signals, filled by
+    linear interpolation. Anomaly set: fan_failure 6-48 h and overload K = 1.3 for 3 h, separated by 2.5-8
+    days of normal operation.
+33. Detection metrics: recall = level >= 1 inside the episode; delay = to the end of the first alarmed hour;
+    false alarms = level >= 1 runs starting outside fan_failure and its 12 h recovery tail, per 720 such hours.
+34. An hour is used only with >= 30 minutes of I_HV and AMBIENT; an hour without a valid TOP_OIL emits no
+    `ml.residual`. A model-time jump back of more than 6 h resets the streaming state.
+35. `ml_model.train_from/train_to` span the whole data used; version `vYYYYmmddHHMMSS`. At startup the
+    service also retrains when the active model file is missing (e.g. an empty `ml-models` volume).

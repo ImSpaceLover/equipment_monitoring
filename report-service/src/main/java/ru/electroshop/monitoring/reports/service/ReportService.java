@@ -187,7 +187,7 @@ public class ReportService {
         return withState(r, load(r));
     }
 
-    Integer userId(MonitoringPrincipal user) {
+    public Integer userId(MonitoringPrincipal user) {
         if (user == null) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "нет пользователя");
         }

@@ -45,3 +45,7 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+logging:
+  level:
+    org.apache.kafka: WARN

@@ -51,3 +51,4 @@ springdoc:
 logging:
   level:
     org.eclipse.milo: WARN
+    org.apache.kafka: WARN

@@ -25,25 +25,31 @@ def _steady_rise(K: np.ndarray, c: ThermalConstants) -> np.ndarray:
     return ((1 + K * K * c.R) / (1 + c.R)) ** c.x * c.delta_theta_or
 
 
-def physics_prior(X: pd.DataFrame, c_on: ThermalConstants = ONAF, c_off: ThermalConstants = ONAN) -> np.ndarray:
+def physics_prior(X: pd.DataFrame, c_on: ThermalConstants = ONAF, c_off: ThermalConstants = ONAN,
+                  variant: str = "B") -> np.ndarray:
+    """Hour-mean top-oil temperature of the first-order IEC 60076-7 top-oil equation
+    d theta_o / dt = (theta_a + steady_rise(K) - theta_o) / (k11 tau_o), driven by the hourly inputs of the
+    current and the 3 lagged hours (the state before them is extrapolated linearly)."""
     share = np.clip(X["fans_on_share"].to_numpy(dtype=float), 0.0, 1.0)
 
-    def steady(k):
-        k = np.clip(np.asarray(k, dtype=float), 0.0, None)
-        return share * _steady_rise(k, c_on) + (1 - share) * _steady_rise(k, c_off)
+    def u(k_col, a_col):
+        k = np.clip(X[k_col].to_numpy(dtype=float), 0.0, None)
+        rise = share * _steady_rise(k, c_on) + (1 - share) * _steady_rise(k, c_off)
+        return X[a_col].to_numpy(dtype=float) + rise
 
     T = share * c_on.k11 * c_on.tau_o + (1 - share) * c_off.k11 * c_off.tau_o  # minutes
     a = np.exp(-60.0 / T)
     m = T / 60.0 * (1 - a)  # hour-mean factor of a first-order step response
-    r = steady(X["K_mean_lag3"])  # assume steady state at the end of the hour 3 h ago
-    for col in ("K_mean_lag2", "K_mean_lag1"):
-        s = steady(X[col])
-        r = s + (r - s) * a
-    s = steady(X["K_mean"])
-    rise_mean = s + (r - s) * m
-    # ambient: mean of the current hour with the same lag weighting
-    theta_a = X["theta_a"].to_numpy(dtype=float)
-    return theta_a + rise_mean
+    u3, u2, u1, u0 = (u("K_mean_lag3", "theta_a_lag3"), u("K_mean_lag2", "theta_a_lag2"),
+                      u("K_mean_lag1", "theta_a_lag1"), u("K_mean", "theta_a"))
+    if variant == "A":
+        x = u3
+    else:
+        x = u3 + (u3 - u2)          # state at the start of the lag-3 hour (linear extrapolation)
+        x = u3 + (x - u3) * a
+    for uu in (u2, u1):
+        x = uu + (x - uu) * a
+    return u0 + (x - u0) * m
 
 
 @dataclass

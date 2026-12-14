@@ -122,18 +122,25 @@ class DiagnosticsIT {
 
     @Test
     void highLoadProducesCalcValuesWarningAndThermalCalc() throws Exception {
-        for (String id : List.of("diag-telemetry", "diag-ml")) {
+        for (String id : List.of("diag-telemetry", "diag-ml", "diag-health", "diag-notifications")) {
             ContainerTestUtils.waitForAssignment(registry.getListenerContainer(id), 1);
         }
         // STOMP subscriber
         List<String> wsTelemetry = new CopyOnWriteArrayList<>();
         List<String> wsWarnings = new CopyOnWriteArrayList<>();
         WebSocketStompClient stomp = new WebSocketStompClient(new StandardWebSocketClient());
-        stomp.setMessageConverter(new ByteArrayMessageConverter());
+        stomp.setMessageConverter(new ByteArrayMessageConverter() {
+            {
+                addSupportedMimeTypes(org.springframework.util.MimeTypeUtils.APPLICATION_JSON);
+            }
+        });
         StompSession session = stomp.connectAsync("ws://localhost:" + port + "/ws", new StompSessionHandlerAdapter() {
         }).get(10, TimeUnit.SECONDS);
         session.subscribe("/topic/telemetry/TSN-1", collector(wsTelemetry));
         session.subscribe("/topic/warnings", collector(wsWarnings));
+        List<String> wsHealth = new CopyOnWriteArrayList<>();
+        session.subscribe("/topic/health", collector(wsHealth));
+        session.subscribe("/topic/notifications", collector(wsHealth));
         Thread.sleep(500);
 
         Properties cp = new Properties();
@@ -161,6 +168,10 @@ class DiagnosticsIT {
                         ? new TelemetryValid(ts, "TSN-1", "TOP_OIL", 90.0, "valid", null, false)
                         : new TelemetryValid(ts, "TSN-1", "TOP_OIL", null, "invalid", "STUCK", false));
             }
+            producer.send(new ProducerRecord<>(Topics.SYSTEM_HEALTH, "TSN-1",
+                    "{\"ts\":\"2026-12-14T00:00:00Z\",\"source\":\"collector\",\"kind\":\"NO_DATA\",\"channelId\":3}"));
+            producer.send(new ProducerRecord<>(Topics.NOTIFICATIONS, "TSN-1",
+                    "{\"ts\":\"2026-12-14T00:00:00Z\",\"equipmentId\":\"TSN-1\",\"kind\":\"OVERDUE\"}"));
             producer.flush();
 
             awaitTrue(() -> count("""
@@ -204,14 +215,24 @@ class DiagnosticsIT {
             assertThat(calcs.get(0).thetaO()).isEqualTo(90.0);
             assertThat(calcs.get(0).k()).isCloseTo(1.3, org.assertj.core.data.Offset.offset(1e-9));
             assertThat(calcs.get(5).thetaOSource()).isEqualTo("calculated");
+            // calculated top oil (~103 degC at K = 1.3, 38 degC) also raises a TOP_OIL warning
+            assertThat(calcs.get(5).thetaO()).isGreaterThan(101.0);
             assertThat(records.stream().filter(r -> r.topic().equals(Topics.ALERTS)).map(ConsumerRecord::value))
                     .anyMatch(v -> v.contains("\"ruleCode\":\"THETA_H\"") && v.contains("\"level\":4"));
         }
 
         // WebSocket payloads
-        awaitTrue(() -> wsTelemetry.stream().anyMatch(s -> s.contains("\"type\":\"thermal\""))
-                && wsTelemetry.stream().anyMatch(s -> s.contains("\"type\":\"telemetry\""))
-                && wsWarnings.stream().anyMatch(s -> s.contains("\"ruleCode\":\"THETA_H\"")), "STOMP messages");
+        try {
+            awaitTrue(() -> wsTelemetry.stream().anyMatch(s -> s.contains("\"type\":\"thermal\""))
+                    && wsTelemetry.stream().anyMatch(s -> s.contains("\"type\":\"telemetry\""))
+                    && wsWarnings.stream().anyMatch(s -> s.contains("\"ruleCode\":\"THETA_H\""))
+                    && wsHealth.stream().anyMatch(s -> s.contains("NO_DATA"))
+                    && wsHealth.stream().anyMatch(s -> s.contains("OVERDUE")), "STOMP messages");
+        } catch (AssertionError e) {
+            throw new AssertionError("STOMP: telemetry=" + wsTelemetry.size() + " warnings=" + wsWarnings.size()
+                    + " health=" + wsHealth, e);
+        }
+        assertThat(wsTelemetry).allMatch(s -> s.startsWith("{\"type\":"));
 
         // REST
         String engineer = jwt.issue("engineer", "ENGINEER", userId("engineer"));
@@ -246,7 +267,9 @@ class DiagnosticsIT {
         assertThat(points.size()).isEqualTo(6);
         assertThat(points.get(0).get("thetaH").asDouble()).isGreaterThan(110);
 
-        long warningId = ((Number) jdbc.queryForMap("SELECT id FROM warning WHERE source = 'rule'").get("id")).longValue();
+        long warningId = ((Number) jdbc.queryForMap("SELECT w.id FROM warning w "
+                + "JOIN rule r ON r.id = w.rule_id JOIN parameter p ON p.id = r.parameter_id WHERE p.code = 'THETA_H'")
+                .get("id")).longValue();
         assertThat(post("/api/diagnostics/warnings/" + warningId + "/ack", lab).statusCode()).isEqualTo(403);
         HttpResponse<String> ack = post("/api/diagnostics/warnings/" + warningId + "/ack", operator);
         assertThat(ack.statusCode()).isEqualTo(200);

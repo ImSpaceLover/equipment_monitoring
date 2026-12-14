@@ -2,7 +2,9 @@ package ru.electroshop.monitoring.diagnostics.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MimeTypeUtils;
@@ -11,7 +13,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
 
 /** Pushes JSON payloads to STOMP topics (simple broker). */
 @Service
@@ -22,8 +23,6 @@ public class WebSocketPublisher {
     public static final String TOPIC_NOTIFICATIONS = "/topic/notifications";
 
     private static final Logger log = LoggerFactory.getLogger(WebSocketPublisher.class);
-    private static final Map<String, Object> JSON_HEADERS =
-            Map.of(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON);
 
     private final SimpMessagingTemplate template;
 
@@ -57,7 +56,12 @@ public class WebSocketPublisher {
 
     private void sendJson(String destination, String json) {
         try {
-            template.convertAndSend(destination, json.getBytes(StandardCharsets.UTF_8), JSON_HEADERS);
+            SimpMessageHeaderAccessor h = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+            h.setContentType(MimeTypeUtils.APPLICATION_JSON);
+            h.setLeaveMutable(true);
+            // sent as is (no message converter): UTF-8 JSON bytes with content-type application/json
+            template.send(destination, MessageBuilder.createMessage(json.getBytes(StandardCharsets.UTF_8),
+                    h.getMessageHeaders()));
         } catch (Exception e) {
             log.warn("WebSocket send to {} failed: {}", destination, e.getMessage());
         }

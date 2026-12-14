@@ -175,7 +175,7 @@ public class WorkOrderService {
                 FROM work_order wo JOIN equipment e ON e.id = wo.equipment_id
                 LEFT JOIN equipment_test_type ett ON ett.id = wo.equipment_test_type_id
                 LEFT JOIN test_type tt ON tt.id = ett.test_type_id
-                WHERE """ + where + " ORDER BY wo.created_at DESC, wo.id DESC", p,
+                WHERE """ + " " + where + " ORDER BY wo.created_at DESC, wo.id DESC", p,
                 (rs, i) -> {
                     Date due = rs.getDate("due_date");
                     Timestamp created = rs.getTimestamp("created_at");

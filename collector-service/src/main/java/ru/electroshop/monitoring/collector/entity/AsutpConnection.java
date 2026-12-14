@@ -15,6 +15,7 @@ public class AsutpConnection {
     private String name;
     private String protocol;
     private String address;
+    @jakarta.persistence.Column(name = "poll_period_s")
     private Integer pollPeriodS;
     private Boolean isActive;
 

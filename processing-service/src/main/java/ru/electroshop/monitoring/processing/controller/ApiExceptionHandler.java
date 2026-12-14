@@ -35,6 +35,7 @@ public class ApiExceptionHandler {
         return body(HttpStatus.BAD_REQUEST, msg);
     }
 
+    @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> conflict(Exception e) {
         String msg = e instanceof DataIntegrityViolationException
                 ? "Изменение нарушает ссылочную целостность (запись используется)" : e.getMessage();

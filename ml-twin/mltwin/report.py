@@ -32,9 +32,12 @@ Method in short:
 * synthetic data: plant physics of the emulator (`mltwin/thermal.py` = `asutp-emulator/emulator/thermal.py`),
   minute simulation from 2025-01-01T00:00Z, noise N(0, 0.3) degC on TopOil, 0.5 % missing minute values filled by
   linear interpolation, hourly aggregation;
-* models: `Ridge` and `LightGBM` (fallback `HistGradientBoosting`), both physics-informed hybrids: an IEC 60076-7
-  steady-state/first-order prior of `theta_o` computed from the same features (ONAF/ONAN constants blended by
-  `fans_on_share`) plus the regressor on the residual; selection by validation MAE;
+* models: `Ridge` and `LightGBM` (fallback `HistGradientBoosting`), both physics-informed hybrids
+  (`mltwin/predict.py`): a prior of `theta_o` computed from the same 15 features only - the first-order IEC 60076-7
+  top-oil equation driven by `theta_a + steady_rise(K)` of the current and the 3 lagged hours, ONAF/ONAN constants
+  blended by `fans_on_share` - plus the regressor on the residual `theta_o - prior` (prior also given as an input);
+  selection by validation MAE. A pure tree model (tried first) reached test MAE 0.18 degC but only 41 % recall,
+  because it cannot extrapolate to "fans reported on" in the cold season and saturates at overload K = 1.3;
 * time split 70 / 15 / 15 % without shuffling; `FIT = mean(|E|) + 4 std(|E|)` and `sigma = std(E)` on validation;
 * IEC 60076-7 comparison: the pure difference equations (ONAF passport constants, as diagnostics-service computes
   `THETA_O_CALC`) on the same minute inputs, averaged per hour;
@@ -44,6 +47,17 @@ Method in short:
   episode start to the end of the first hour with level >= 1; false alarms = episodes of level >= 1 that start
   outside fan_failure episodes and their 12 h recovery tail (overload hours included), per 30 days of such hours.
 * targets: recall >= 90 %, <= 1 false alarm per month, MAE <= 1.5 degC (not met values are marked **NOT MET**).
+
+Known limitations (honest reading of the numbers below):
+* the false-alarm target is **not met** when overload episodes are counted: after a 3 h overload (K = 1.3) the oil
+  cools down for several hours, but the fixed feature set has only 3 hourly lags of `K_mean`/`theta_a`, so the
+  model cannot know that an overload happened 4-6 h ago; almost every overload episode produces one ML warning
+  episode in its tail. Outside the overload episodes and their 12 h tail the rate is within the target (see the
+  informative row). The anomaly set has ~1.3-1.8 overloads per month, far more than real operation;
+* the remaining false alarms cluster in evenings of September (top oil just below the 60 degC fan threshold,
+  fan state of previous hours is not a feature);
+* with the time split the test period is November-December (no fans), while validation (FIT) is
+  September-November; the test MAE is therefore lower than the validation MAE.
 """
 
 
@@ -158,7 +172,7 @@ def plot(res: dict[str, Any], docs_dir: Path | None = None) -> list[Path]:
     axes[0].plot(test.index, e_test, lw=0.7, color="#1f77b4", label="|E| test period (normal operation)")
     axes[0].axhline(res["fit"], color="#d62728", lw=1.2, label=f"FIT = {res['fit']:.2f} degC")
     axes[0].set_ylabel("|E|, degC"); axes[0].grid(alpha=0.3); axes[0].legend(fontsize=8, loc="upper left")
-    axes[0].set_title(f"{tsn}: |E| = |measured - predicted| with FIT")
+    axes[0].set_title(f"{tsn}: |E| = |measured - predicted|, test period (normal operation)")
     if det is not None and len(det):
         ax = axes[1]
         ax.plot(det.index, det["absE"].clip(upper=4 * res["fit"]), lw=0.6, color="#1f77b4",
@@ -169,7 +183,10 @@ def plot(res: dict[str, Any], docs_dir: Path | None = None) -> list[Path]:
             ax.fill_between(det.index, 0, 4 * res["fit"], where=m, color=color, alpha=0.25, step="mid",
                             label=f"{kind} episodes")
         ax.set_ylabel("|E|, degC"); ax.grid(alpha=0.3); ax.legend(fontsize=8, loc="upper left", ncol=4)
-    fig.autofmt_xdate(); fig.tight_layout()
+        ax.set_title(f"{tsn}: labelled anomaly set, level >= 1 when |E| > FIT")
+    for ax in axes:
+        plt.setp(ax.get_xticklabels(), rotation=25, ha="right")
+    fig.tight_layout()
     p = d / f"ml_{tsn}_residual.png"; fig.savefig(p, dpi=90); plt.close(fig); out.append(p)
     return out
 
