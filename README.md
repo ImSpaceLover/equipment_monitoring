@@ -206,11 +206,15 @@ BUILD_HTTPS_PROXY=http://127.0.0.1:3128 docker compose -f docker-compose.yml -f 
 
 ## Известные ограничения (known limitations)
 
-- **ML false-alarm target not met.** On the labelled synthetic test set the twin meets MAE ≤ 1.5 °C (0.06 °C) and
-  recall ≥ 90 % (100 %) but gives 2.3 (TSN-1) and 2.8 (TSN-2) false alarms per month against a target of ≤ 1. Most
-  of them follow overload episodes: the fixed feature set has only three hourly lags, so the model cannot know
-  that an overload happened 4–6 h earlier. Outside overload episodes and their 12 h tail the rate is 0.8 / 0.6 per
-  month. Details and the alarm list are in [docs/ML_REPORT.md](docs/ML_REPORT.md).
+- **ML false-alarm target not met.** On the labelled synthetic test set the twin meets MAE ≤ 1.5 °C (0.03 °C) and
+  recall ≥ 90 % (100 %) but gives 1.4 (TSN-1) and 1.3 (TSN-2) false alarms per month against a target of ≤ 1.
+  About 1.2 per month is measurement noise: with Gaussian noise the spec's threshold `FIT = mean(|E|) + 4 std(|E|)`
+  lies at about 3.2 σ of E, and a level-1 warning needs only one hour above it. Overloads cause 2–3 alarms a year
+  (before the thermal-state input: 15). Details and the alarm list are in [docs/ML_REPORT.md](docs/ML_REPORT.md).
+- **ML threshold fitted to synthetic noise.** The synthetic plant follows the same IEC 60076-7 equation the model
+  integrates, so FIT is only about 0.13 °C. A model trained on real measurements (`source: measurements`) gets a
+  FIT from real sensor errors. The first ML result after a start or a data gap longer than 3 h comes after a 4 h
+  warm-up of the thermal state.
 - **Model clock restarts with the emulator.** In demo mode the model clock starts at `MODEL_START` whenever
   `asutp-emulator` starts, so restarting only the emulator replays model time that is already in the database.
   For a clean, reproducible demo restart the whole stack with `docker compose down -v && docker compose up`.

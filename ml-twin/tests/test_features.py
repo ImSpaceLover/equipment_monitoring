@@ -63,7 +63,7 @@ def test_features_identical_training_and_streaming():
     proc.on_message(TelemetryValid(ts=minutes.ts.iloc[-1] + pd.Timedelta(minutes=1), equipmentId="TSN-1",
                                    parameterCode="AMBIENT", value=1.0, validity="valid"))
     stream_h = pd.concat(model.rows)
-    assert len(stream_h) == len(train_h) == 7  # 10 hours - 3 hours without lags
+    assert len(stream_h) == len(train_h) == 6  # 10 hours - 4 hours of thermal-state warm-up
     assert list(stream_h.index) == list(train_h.index)
     np.testing.assert_allclose(stream_h[FEATURES].to_numpy(), train_h[FEATURES].to_numpy(), rtol=1e-12, atol=1e-12)
     measured = [r.measured for r in results]
@@ -72,11 +72,11 @@ def test_features_identical_training_and_streaming():
 
 
 def test_hour_without_valid_top_oil_gives_no_residual():
-    minutes = simulate_minutes("TSN-1", days=1, seed=3).iloc[:6 * 60]
-    hour4 = set(minutes.ts.iloc[4 * 60:5 * 60].dt.to_pydatetime())
+    minutes = simulate_minutes("TSN-1", days=1, seed=3).iloc[:7 * 60]
+    hour5 = set(minutes.ts.iloc[5 * 60:6 * 60].dt.to_pydatetime())
     results = []
     proc = HourlyProcessor(Registry(CaptureModel()), rated_current=lambda t: RATED, publish=results.append)
-    for m in _messages(minutes, hour4):
+    for m in _messages(minutes, hour5):
         proc.on_message(m)
-    # hour 3 published, hour 4 (no valid TOP_OIL) skipped, hour 5 still open
-    assert [r.ts[11:13] for r in results] == ["03"]
+    # hours 0-3 warm-up, hour 4 published, hour 5 (no valid TOP_OIL) skipped, hour 6 still open
+    assert [r.ts[11:13] for r in results] == ["04"]

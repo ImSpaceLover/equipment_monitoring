@@ -19,7 +19,9 @@ def test_synth_deterministic_with_seed():
 def test_hourly_dataset_columns_and_noise():
     h = synth.generate("TSN-1", days=3, seed=1)
     assert list(h.columns[:len(FEATURES)]) == FEATURES
-    assert len(h) == 72 and h[FEATURES].iloc[3:].notna().all().all()
+    # first 3 hours: no lags; first 4 hours: thermal state warming up
+    assert len(h) == 72 and h[FEATURES].iloc[4:].notna().all().all()
+    assert h["theta_o_phys"].iloc[:4].isna().all()
     assert h["theta_o"].between(-40, 120).all()
     m = synth.simulate_minutes("TSN-1", days=3, seed=1)
     noise = (m.TOP_OIL - m.TOP_OIL_TRUE).std()
