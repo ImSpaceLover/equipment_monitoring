@@ -50,6 +50,6 @@ DEFAULT_DAYS = int(_env("ML_DEFAULT_DAYS", "365"))
 DEFAULT_SEED = int(_env("ML_DEFAULT_SEED", "42"))
 PORT = int(_env("PORT", "8085"))
 
-TOPIC_IN = "telemetry.valid"
-TOPIC_OUT = "ml.residual"
-GROUP_ID = "ml-twin"
+TOPIC_IN = _env("ML_TOPIC_IN", "telemetry.valid")
+TOPIC_OUT = _env("ML_TOPIC_OUT", "ml.residual")
+GROUP_ID = _env("ML_GROUP_ID", "ml-twin")

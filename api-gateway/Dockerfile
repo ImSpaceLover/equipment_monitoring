@@ -4,7 +4,12 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 # Optional build-time proxy (see deploy/docker-compose.proxy.yml) and extra CA certificates (deploy/certs/*.crt)
 ARG HTTPS_PROXY=""
 COPY deploy/certs/ /tmp/certs/
-RUN for c in /tmp/certs/*.crt; do [ -f "$c" ] && keytool -importcert -noprompt -cacerts -storepass changeit -alias "$(basename $c)" -file "$c" >/dev/null; done; true
+# A .crt file may be a bundle: every certificate in it is imported separately
+RUN mkdir -p /tmp/certs-split \
+    && for c in /tmp/certs/*.crt; do [ -f "$c" ] || continue; \
+         awk -v p="/tmp/certs-split/$(basename "$c" .crt)-" '/BEGIN CERTIFICATE/{n++} n{print > (p n ".pem")}' "$c"; done; \
+    for f in /tmp/certs-split/*.pem; do [ -f "$f" ] && keytool -importcert -noprompt -cacerts -storepass changeit \
+         -alias "extra-$(basename "$f" .pem)" -file "$f" >/dev/null 2>&1; done; true
 WORKDIR /src
 COPY pom.xml ./
 COPY common/pom.xml common/

@@ -27,7 +27,7 @@ const REPORT_STATUS: Record<string, { color: string; text: string }> = {
   approved: { color: 'green', text: 'утверждён' },
 };
 const WO_STATUS: Record<string, { color: string; text: string }> = {
-  new: { color: 'blue', text: 'новое' },
+  issued: { color: 'blue', text: 'выдано' },
   open: { color: 'blue', text: 'открыто' },
   in_progress: { color: 'gold', text: 'в работе' },
   done: { color: 'green', text: 'выполнено' },

@@ -112,8 +112,14 @@ def evaluate_detection(model, anomalies: pd.DataFrame, fit: float,
                          "max_level": int(lvl[s:e].max()), "max_absE": float(aa["absE"].iloc[s:e].max())})
     alarm_runs = _runs(lvl >= 1)
     fa_runs = [(s, e) for s, e in alarm_runs if not excluded[s]]
-    fa_overload = [(s, e) for s, e in fa_runs if kind[s] == "overload"
-                   or (s > 0 and kind[s - 1] == "overload")]
+    # overload zone: overload hours and the following RECOVERY_HOURS (the 3 h lags cannot describe the
+    # cooling-down after an overload, see report)
+    over_zone = np.zeros(n, dtype=bool)
+    for eid in sorted(set(ep[kind == "overload"])):
+        idx = np.flatnonzero(ep == eid)
+        over_zone[idx[0]:min(n, idx[-1] + 1 + RECOVERY_HOURS)] = True
+    fa_overload = [(s, e) for s, e in fa_runs if over_zone[s]]
+    other_hours = int((~excluded & ~over_zone).sum())
     clean_hours = int((~excluded).sum())
     months = clean_hours / 720.0
     detected = [e for e in episodes if e["detected"]]
@@ -131,6 +137,9 @@ def evaluate_detection(model, anomalies: pd.DataFrame, fit: float,
         "false_alarms": len(fa_runs),
         "false_alarms_overload": len(fa_overload),
         "false_alarms_per_month": (len(fa_runs) / months) if months > 0 else None,
+        "false_alarms_outside_overload": len(fa_runs) - len(fa_overload),
+        "false_alarms_per_month_outside_overload":
+            ((len(fa_runs) - len(fa_overload)) / (other_hours / 720.0)) if other_hours else None,
         "missed": [e for e in episodes if not e["detected"]],
         "episodes": episodes,
         "fa_starts": [aa.index[s].isoformat() for s, _ in fa_runs],
@@ -182,7 +191,7 @@ def fit_and_evaluate(tsn: str, hourly: pd.DataFrame, anomalies: pd.DataFrame | N
 
 
 def save_bundle(res: dict[str, Any], models_dir: Path) -> tuple[str, Path]:
-    d = models_dir / res["tsn"]
+    d = Path(models_dir).resolve() / res["tsn"]
     d.mkdir(parents=True, exist_ok=True)
     version = new_version()
     while (d / f"{version}.joblib").exists():

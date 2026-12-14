@@ -68,7 +68,7 @@ def build_features(minutes: pd.DataFrame, rated_current: float | None = None,
 
     idx = hourly.index
     hour = idx.hour.to_numpy(dtype=float)
-    doy = idx.dayofyear.to_numpy(dtype=float)
+    doy = idx.day_of_year.to_numpy(dtype=float)
     hourly["hour_sin"] = np.sin(2 * np.pi * hour / 24.0)
     hourly["hour_cos"] = np.cos(2 * np.pi * hour / 24.0)
     hourly["doy_sin"] = np.sin(2 * np.pi * doy / 365.25)

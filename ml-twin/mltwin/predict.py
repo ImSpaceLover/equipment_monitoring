@@ -78,3 +78,38 @@ def is_finite(v: Any) -> bool:
         return v is not None and math.isfinite(float(v))
     except (TypeError, ValueError):
         return False
+
+
+class ModelRegistry:
+    """Active model bundles per TSN (loaded from the ml_model table, or from MODELS_DIR without a DB)."""
+
+    def __init__(self) -> None:
+        import threading
+        self._lock = threading.Lock()
+        self._bundles: dict[str, dict] = {}
+
+    def get(self, tsn: str) -> dict | None:
+        with self._lock:
+            return self._bundles.get(tsn)
+
+    def set(self, tsn: str, bundle: dict) -> None:
+        with self._lock:
+            self._bundles[tsn] = bundle
+
+    def all(self) -> dict[str, dict]:
+        with self._lock:
+            return dict(self._bundles)
+
+    def load_file(self, tsn: str, path) -> dict:
+        import joblib
+        bundle = joblib.load(path)
+        bundle.setdefault("file_path", str(path))
+        self.set(tsn, bundle)
+        return bundle
+
+    def load_latest_files(self, models_dir) -> None:
+        from pathlib import Path
+        for d in sorted(Path(models_dir).glob("*")):
+            files = sorted(d.glob("v*.joblib"))
+            if files:
+                self.load_file(d.name, files[-1])
