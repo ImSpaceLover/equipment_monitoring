@@ -1,0 +1,75 @@
+# Decisions
+
+Points not fixed by the spec (`docs/spec/SPEC.md`), resolved with the simplest option that does not
+contradict it. The cross-service contract that follows from them is in `docs/DESIGN.md`.
+
+## Repository, build, deployment
+
+1. The repository root is the `monitoring/` directory of spec section 4.
+2. Spring Boot 4.2.0 with Spring Cloud 2026.0.0 (the release train built for Boot 4.2), Java 21.
+   Eclipse Milo 0.6.16 (stable client API), OpenPDF for PDF, Apache POI for DOCX.
+3. Kafka values are plain JSON strings (String serializer, no type headers) so that Java and Python
+   services exchange the same messages; Java DTO records live in `common`, Python uses Pydantic models.
+4. One Kafka partition per topic (single broker, ordering per equipment is preserved trivially).
+5. `docker compose up --build` works without a `.env` file: every variable has a default in
+   `docker-compose.yml`; `.env.example` lists them. `DEMO_MODE` defaults to `true` (demo stand).
+6. Spring images are built by one multi-stage Dockerfile per service (context = repo root, Maven -> JRE 21).
+   Health checks use bash `/dev/tcp` against `/actuator/health`, so the JRE image needs no extra packages.
+7. Building behind an HTTPS proxy is supported but optional: `deploy/certs/*.crt` are trusted at build
+   time and `deploy/docker-compose.proxy.yml` passes `HTTPS_PROXY`.
+8. One-shot containers (`flyway`, `kafka-init`) have a trivial health check; services wait for them with
+   `service_completed_successfully`.
+
+## Database
+
+9. `V1__schema.sql` and `V2__timescale.sql` are used unchanged. V2 sets `search_path` to `monitoring` and
+   calls TimescaleDB functions without a schema, while the `timescale/timescaledb` image pre-installs the
+   extension into `public`, so V2 fails as is. Fix without editing V2: a Postgres init script
+   (`db/init`) drops the pre-installed extension and a Flyway callback (`db/callbacks/beforeEachMigrate.sql`)
+   creates it inside schema `monitoring` right after V1. Flyway's history table is kept in `public`, because
+   V1 drops and recreates schema `monitoring`.
+10. The schema has no column for password hashes; `V3__seed.sql` adds `app_user.password_hash` (BCrypt).
+11. Extra parameters seeded besides those listed in spec section 9: `EVENT` (OPC UA Event string),
+    `THETA_O_CALC`, `REMAINING_LIFE_PCT`, `ML_PREDICTED`, `ML_RESIDUAL_LEVEL`, `ML_EXCEED_HOURS`, the IEC 60076-7
+    constants and ratings as passport parameters (`R`, `DELTA_THETA_OR`, `H_GR`, `X`, `Y`, `K11`, `K21`, `K22`,
+    `TAU_O`, `TAU_W`, `DT_MIN`, `REFERENCE_LIFE_H`, `INITIAL_WEAR_MIN`, `RATED_CURRENT_HV`, ...), and the test
+    condition parameters `INSULATION_TEMP`, `AIR_HUMIDITY`. Everything stays row-based (`parameter`,
+    `equipment_parameter`, `parameter_value`).
+12. Warning levels for the hot spot: 110 / 113 / 116 / 120 degC (level 4 = limit 120); top oil: 95 / 98 / 101 / 105 degC.
+    Hold times per level 48 / 24 / 12 / 6 h, reset 24 h, as in spec 5.5.
+13. "Remaining life below 10 %" is a rule on `REMAINING_LIFE_PCT <= 10` (level 2), so it follows the
+    engineer-editable reference life.
+14. The thresholds of the ML residual level (number of hours above FIT among the last 6: 1 / 2 / 4 / 6) are
+    rows of `rule` for parameter `ML_EXCEED_HOURS` (spec 6.2: "store in rule"). Warnings on the ML level use
+    the separate `ML_RESIDUAL_LEVEL >= 1..4` rules.
+15. `channel.max_delay_s` is seeded as 9 s so that a communication loss is reported not later than 10 s;
+    the `Event` channel changes only on events and has one day.
+16. Plausibility ranges of test results ("values within the admissible range of units") are `validity_rule`
+    rows of the test parameters; `test_norm` holds the norms, whose violation is informative and does not block
+    approval.
+17. Seed schedule dates are relative to the migration date: TSN-1 insulation test due in 7 days, TSN-2 overdue
+    by 5 days.
+
+## Time
+
+18. The emulator runs a model clock (`MODEL_START + elapsed * TIME_SCALE`); all telemetry carries model time.
+    Thermal calculation, ML hours, warning hold/reset periods are evaluated in model time, so that with
+    `TIME_SCALE=60` one wall minute is one model hour (spec: "ML once per minute in demo"). Communication
+    supervision, audit, protocols, reports and work orders use wall time.
+19. In demo mode the model clock starts on 2026-07-10 06:00 UTC: in winter the `overload` scenario
+    (K = 1.3) cannot reach 110 degC with the given constants (ambient -10 degC gives about 95 degC), in July it
+    reaches about 120 degC within the 3 model hours.
+20. The emulator ambient temperature: seasonal wave (mid-January -10, mid-July +25 degC) + diurnal wave
+    +-5 degC (maximum at 15:00) + N(0, 0.2) noise. Tap position follows the load (simple regulator).
+
+## Interfaces
+
+21. `equipmentId` in Kafka messages, REST paths and WebSocket topics is the equipment code (`TSN-1`).
+22. `telemetry.raw` has an optional `text` field for String signals (the `Event` JSON); other messages have
+    a few optional extension fields (see DESIGN.md §7).
+23. The gateway also routes `/api/audit/**`, `/api/admin/**` (auth-service) and `/api/emulator/**`
+    (emulator, for the `/demo` page), which the spec route list does not mention.
+24. The browser passes the JWT to the WebSocket as `?token=` (browsers cannot set headers on WebSocket).
+25. Backups: auth-service writes a request file into the `backups` volume; a sidecar container
+    `backup-agent` (TimescaleDB image, same `pg_dump` version as the server) performs `pg_dump` (spec 5.8 allows
+    a separate container or sidecar).
