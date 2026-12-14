@@ -1,0 +1,53 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: collector-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:monitoring}?currentSchema=monitoring
+    username: ${DB_USER:monitoring}
+    password: ${DB_PASSWORD:monitoring}
+    hikari:
+      maximum-pool-size: 10
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        default_schema: monitoring
+  flyway:
+    enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: collector-service
+      auto-offset-reset: latest
+    producer:
+      properties:
+        linger.ms: 5
+
+jwt:
+  secret: ${JWT_SECRET:dev-only-jwt-secret-change-me-0123456789abcdef}
+
+collector:
+  opcua:
+    enabled: true
+    # if not empty, used instead of asutp_connection.address (e.g. opc.tcp://localhost:4840/ for a local emulator)
+    address-override: ${COLLECTOR_OPCUA_ADDRESS_OVERRIDE:}
+    reconnect-delay-ms: 3000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    org.eclipse.milo: WARN
