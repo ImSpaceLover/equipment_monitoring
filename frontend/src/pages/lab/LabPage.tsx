@@ -150,7 +150,7 @@ export default function LabPage() {
               title: 'Статус',
               render: (_, r) => {
                 const s = scheduleState(r);
-                return s === 'overdue' ? <Tag color="red">просрочено</Tag> : s === 'due-soon' ? <Tag color="orange">скоро</Tag> : <Tag color="green">{r.status ?? 'в графике'}</Tag>;
+                return s === 'overdue' ? <Tag color="red">просрочено</Tag> : s === 'due-soon' ? <Tag color="orange">скоро</Tag> : <Tag color="green">{r.status === 'planned' || !r.status ? 'в графике' : r.status}</Tag>;
               },
             },
             {

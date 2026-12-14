@@ -6,6 +6,15 @@ spring:
     name: api-gateway
   main:
     web-application-type: reactive
+  cloud:
+    gateway:
+      server:
+        webflux:
+          websocket:
+            # The gateway rejects WS upgrades from a foreign Origin by default (e.g. the Vite dev server,
+            # or the UI opened via another host name). /ws is authenticated by the JWT in ?token=, not by a
+            # cookie, so cross-site WebSocket hijacking is not possible; allow any origin.
+            allowed-origin-patterns: ${WS_ALLOWED_ORIGIN_PATTERNS:*}
 
 # Upstream URLs (defaults = compose host names): AUTH_URL, COLLECTOR_URL, TEST_URL, PROCESSING_URL,
 # DIAGNOSTICS_URL, DIAGNOSTICS_WS_URL (default: DIAGNOSTICS_URL with ws scheme), ML_URL, REPORT_URL, EMULATOR_URL

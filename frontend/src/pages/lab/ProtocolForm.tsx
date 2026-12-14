@@ -29,6 +29,7 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const ettId: number | undefined = Form.useWatch('equipmentTestTypeId', form);
+  const instrumentId: number | undefined = Form.useWatch('instrumentId', form);
 
   const findTestType = (row?: ScheduleItem): TestType | undefined =>
     row ? testTypes.find((t) => t.code === row.testTypeCode) ?? testTypes.find((t) => t.name === row.testTypeName) : undefined;
@@ -116,7 +117,7 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
     }
   };
 
-  const selectedInstrument = instruments.find((i) => i.id === Form.useWatch('instrumentId', form));
+  const selectedInstrument = instruments.find((i) => i.id === instrumentId);
 
   return (
     <Modal
@@ -128,7 +129,7 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
       cancelText="Отмена"
       confirmLoading={saving}
       width={820}
-      destroyOnClose
+      destroyOnHidden
     >
       <Form form={form} layout="vertical">
         <Row gutter={12}>

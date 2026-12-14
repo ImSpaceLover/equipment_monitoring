@@ -154,7 +154,7 @@ export default function ReportsPage() {
           pagination={{ pageSize: 10 }}
           columns={[
             { title: '№', dataIndex: 'number', render: (v, r) => v ?? r.id },
-            { title: 'Период', render: (_, r) => `${fmtTs(r.periodFrom)} — ${fmtTs(r.periodTo)}` },
+            { title: 'Период', render: (_, r) => `${fmtDate(r.periodFrom)} — ${fmtDate(r.periodTo)}` },
             {
               title: 'Оборудование',
               dataIndex: 'equipment',

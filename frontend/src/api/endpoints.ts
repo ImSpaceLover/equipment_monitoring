@@ -394,9 +394,15 @@ export const authApi = {
 
 // ---------- collector ----------
 export const collectorApi = {
-  channels: async () => asArray<Channel>(await api.get('/collector/channels', undefined, { silent: true })),
+  // collector-service names the equipment code equipmentId and the age ageS
+  channels: async () =>
+    asArray<Channel & { equipmentId?: string; ageS?: number | null }>(
+      await api.get('/collector/channels', undefined, { silent: true }),
+    ).map((c) => ({ ...c, equipmentCode: c.equipmentCode ?? c.equipmentId, ageSeconds: c.ageSeconds ?? c.ageS })),
   failures: async (status: 'open' | 'all') =>
-    asArray<Failure>(await api.get('/collector/failures', { status }, { silent: true })),
+    asArray<Failure & { equipmentId?: string | null }>(
+      await api.get('/collector/failures', { status }, { silent: true }),
+    ).map((f) => ({ ...f, equipmentCode: f.equipmentCode ?? f.equipmentId })),
   confirmFailure: (id: number) => api.post(`/collector/failures/${id}/confirm`),
   sessions: async () => asArray<CommSession>(await api.get('/collector/sessions', undefined, { silent: true })),
   equipment: async () => asArray<Equipment>(await api.get('/collector/equipment')),
@@ -472,7 +478,13 @@ export const mlApi = {
 
 // ---------- reports / work orders ----------
 export const reportsApi = {
-  list: async () => asArray<Report>(await api.get('/reports')),
+  // report-service returns createdBy/approvedBy as user objects
+  list: async () =>
+    asArray<Report>(await api.get('/reports')).map((r) => ({
+      ...r,
+      createdBy: personName(r.createdBy),
+      approvedBy: personName(r.approvedBy) ?? null,
+    })),
   get: (id: number) => api.get<Record<string, unknown>>(`/reports/${id}`),
   create: (b: { periodFrom: string; periodTo: string; equipment: string[]; lastModelDay?: boolean }) =>
     api.post<Report>('/reports', b),
@@ -483,7 +495,8 @@ export const reportsApi = {
     reportId: number,
     b: { equipmentCode: string; kind: string; equipmentTestTypeId?: number; text: string; dueDate: string },
   ) => api.post<WorkOrder>(`/reports/${reportId}/work-orders`, b),
-  workOrders: async () => asArray<WorkOrder>(await api.get('/work-orders')),
+  workOrders: async () =>
+    asArray<WorkOrder>(await api.get('/work-orders')).map((w) => ({ ...w, createdBy: personName(w.createdBy) })),
   setWorkOrderStatus: (id: number, status: string) => api.put(`/work-orders/${id}`, { status }),
 };
 

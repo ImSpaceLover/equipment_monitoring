@@ -104,7 +104,11 @@ export default function DemoPage() {
             {
               title: 'Длительность',
               render: (_, r) =>
-                r.durationH != null ? `${fmtNum(r.durationH, 1)} ч модели${r.durationWallS != null ? ` (${fmtNum(r.durationWallS, 0)} с)` : ''}` : r.type ?? '—',
+                r.durationH != null
+                  ? `${fmtNum(r.durationH, 1)} ч модели`
+                  : r.durationWallS != null
+                    ? `${fmtNum(r.durationWallS, 0)} с реального времени`
+                    : '—',
             },
             {
               title: `Состояние (${tsn})`,

@@ -341,7 +341,7 @@ function MlTab() {
         {modelList ? (
           <Table
             size="small"
-            rowKey={(r, i) => String(r.id ?? r.version ?? i)}
+            rowKey={(r) => String(r.id ?? r.version)}
             dataSource={modelList}
             pagination={false}
             columns={[
@@ -371,7 +371,7 @@ export default function SettingsPage() {
   return (
     <Card title="Настройка справочников">
       <Tabs
-        destroyInactiveTabPane
+        destroyOnHidden
         items={[
           { key: 'equipment', label: 'Оборудование', children: <EquipmentTab /> },
           { key: 'parameters', label: 'Параметры', children: <ParametersTab /> },

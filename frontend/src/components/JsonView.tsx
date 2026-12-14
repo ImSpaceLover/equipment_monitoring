@@ -36,8 +36,8 @@ export default function JsonView({ data, title, depth = 0 }: { data: unknown; ti
         <Table
           size="small"
           pagination={data.length > 20 ? { pageSize: 20 } : false}
-          rowKey={(_, i) => String(i)}
-          dataSource={data as Record<string, unknown>[]}
+          rowKey="__rowKey"
+          dataSource={(data as Record<string, unknown>[]).map((r, i) => ({ ...r, __rowKey: i }))}
           columns={cols.map((c) => ({
             title: c,
             dataIndex: c,

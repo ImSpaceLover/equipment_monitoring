@@ -248,7 +248,7 @@ export default function AdminPage() {
   return (
     <Card title="Администрирование">
       <Tabs
-        destroyInactiveTabPane
+        destroyOnHidden
         items={[
           { key: 'users', label: 'Пользователи', children: <UsersTab /> },
           { key: 'audit', label: 'Журнал аудита', children: <AuditTab /> },

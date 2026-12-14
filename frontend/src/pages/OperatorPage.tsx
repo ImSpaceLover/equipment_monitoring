@@ -143,7 +143,7 @@ export default function OperatorPage() {
             <Table<CommSession>
               size="small"
               pagination={{ pageSize: 5, size: 'small' }}
-              rowKey={(r, i) => String(r.id ?? i)}
+              rowKey={(r) => String(r.id ?? `${r.connectionId}-${r.connectedAt}`)}
               dataSource={sessions.data ?? []}
               columns={[
                 { title: 'Подключение', render: (_, r) => r.connectionName ?? r.address ?? r.connectionId ?? '—' },
