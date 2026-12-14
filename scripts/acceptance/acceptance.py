@@ -24,6 +24,8 @@ import requests
 import websocket  # websocket-client
 
 GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8080")
+# The browser opens /ws from the UI's origin; send the same Origin so the gateway's origin check is exercised.
+UI_ORIGIN = os.environ.get("UI_ORIGIN", "http://localhost:3000")
 WS_URL = GATEWAY.replace("http", "ws", 1) + "/ws"
 EMULATOR = os.environ.get("EMULATOR_URL", "http://localhost:8090")
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -84,7 +86,7 @@ class Stomp:
     messages: "queue.Queue[StompMessage]" = field(default_factory=queue.Queue)
 
     def __post_init__(self):
-        self.ws = websocket.create_connection(f"{WS_URL}?token={self.token}", timeout=10)
+        self.ws = websocket.create_connection(f"{WS_URL}?token={self.token}", timeout=10, origin=UI_ORIGIN)
         self.ws.send("CONNECT\naccept-version:1.2\nhost:localhost\nheart-beat:0,0\n\n\x00")
         frame = self.ws.recv()
         if not frame.startswith("CONNECTED"):

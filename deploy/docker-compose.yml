@@ -222,6 +222,9 @@ services:
     environment:
       <<: *spring-env
       TEST_SERVICE_URL: http://test-service:8082
+      REPORTS_DIR: /data/reports
+    volumes:
+      - reports:/data/reports
     depends_on:
       <<: *app-depends
     healthcheck:
@@ -347,3 +350,4 @@ volumes:
   pgdata:
   ml-models:
   backups:
+  reports:

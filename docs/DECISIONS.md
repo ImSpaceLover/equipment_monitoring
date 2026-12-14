@@ -134,9 +134,16 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     original stays `needs_fix`.
 44. Schedule check: a one-minute tick, acting every minute in demo mode, otherwise at startup and daily after
     06:00. The same item/kind is re-published at most every 10 minutes (demo) or 20 hours.
-45. A report stores a JSON snapshot of its content at creation (`report.file_path`); status, approval and work
+45. A report stores a JSON snapshot of its content at creation (`report.file_path`, volume `reports` mounted at
+    `/data/reports`; a missing snapshot is recomputed from the database); status, approval and work
     orders are read live. `period_from/to` hold the wall-time period; with `lastModelDay` (or no dates) the
     model-time sections use the latest model day in `calc_value`. Every section states its time base.
 46. Recommendations: warning level >= 3 -> extra tests of all test types of the unit; ML warning -> check the
     cooling system; overdue tests -> carry them out; otherwise normal operation.
 47. PDF and DOCX share one A4 landscape layout, timestamps in UTC; PDF embeds DejaVu Sans from the classpath.
+48. api-gateway accepts WebSocket upgrades from any Origin (`WS_ALLOWED_ORIGIN_PATTERNS`, default `*`): `/ws` is
+    authenticated by the JWT in `?token=`, never by a cookie, so a foreign page cannot open it with the user's
+    rights. Spring Cloud Gateway otherwise allows only the same origin, which breaks the UI behind nginx (Host
+    without the port) and the Vite dev server. The acceptance script sends the UI's Origin to cover this.
+49. api-gateway answers 503 `{"error":"SERVICE_UNAVAILABLE"}` when an upstream service cannot be reached
+    (connection refused, unknown host, connect timeout) instead of Spring Boot's generic 500.
