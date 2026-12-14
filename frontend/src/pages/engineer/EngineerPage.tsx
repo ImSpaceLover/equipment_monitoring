@@ -6,8 +6,10 @@ import { useTopic } from '../../hooks/useTopic';
 import { usePolling } from '../../hooks/usePolling';
 import TimeChart, { ChartSeries } from '../../components/TimeChart';
 import { dayjs, fmtUtc } from '../../utils/format';
+import { MlExplainerPanel } from '../../components/MlExplainer';
 import TsnCard from './TsnCard';
 import WarningsFeed from './WarningsFeed';
+import { eqLabel } from '../../utils/labels';
 import ExplainModal from './ExplainModal';
 
 type LiveMsg = Record<string, unknown> & { type?: string };
@@ -43,7 +45,7 @@ function appendPoint(h: ThermalHistory, key: string, t: number, v: number | null
   return { ...h, series: { ...h.series, [key]: trimmed } };
 }
 
-function temperatureSeries(h: ThermalHistory | null): ChartSeries[] {
+export function temperatureSeries(h: ThermalHistory | null): ChartSeries[] {
   const s = h?.series ?? {};
   const pick = (key: string, color: string, dashed = false): ChartSeries | null =>
     s[key] ? { key, data: s[key], color, dashed } : null;
@@ -55,7 +57,7 @@ function temperatureSeries(h: ThermalHistory | null): ChartSeries[] {
   ].filter(Boolean) as ChartSeries[];
 }
 
-function loadSeries(h: ThermalHistory | null): ChartSeries[] {
+export function loadSeries(h: ThermalHistory | null): ChartSeries[] {
   const s = h?.series ?? {};
   const out: ChartSeries[] = [];
   if (s.I_HV) out.push({ key: 'I_HV', name: 'Ток ВН, А', data: s.I_HV, color: '#13c2c2' });
@@ -63,19 +65,19 @@ function loadSeries(h: ThermalHistory | null): ChartSeries[] {
   return out;
 }
 
-const TEMP_MARKS = [
+export const TEMP_MARKS = [
   { y: 110, label: '110 °C', color: '#fa8c16' },
   { y: 120, label: '120 °C предел', color: '#f5222d' },
 ];
 
-function mlSeries(points: MlPoint[]): ChartSeries[] {
+export function mlSeries(points: MlPoint[]): ChartSeries[] {
   const t = (p: MlPoint) => Date.parse(p.ts);
   const valid = points.filter((p) => !Number.isNaN(t(p)));
   return [
-    { key: 'measured', name: 'Измерено θo', data: valid.map((p) => [t(p), num(p.measured)] as SeriesPoint), color: '#1f5fa8' },
-    { key: 'predicted', name: 'Прогноз ML', data: valid.map((p) => [t(p), num(p.predicted)] as SeriesPoint), color: '#722ed1', dashed: true },
-    { key: 'E', name: 'Расхождение E', data: valid.map((p) => [t(p), num(p.E)] as SeriesPoint), yAxis: 1, color: '#fa541c' },
-    { key: 'level', name: 'Уровень', data: valid.map((p) => [t(p), num(p.level)] as SeriesPoint), yAxis: 1, color: '#a8071a', step: true },
+    { key: 'measured', name: 'Измерено θo (среднее за час)', data: valid.map((p) => [t(p), num(p.measured)] as SeriesPoint), color: '#1f5fa8' },
+    { key: 'predicted', name: 'Прогноз θo (ML)', data: valid.map((p) => [t(p), num(p.predicted)] as SeriesPoint), color: '#722ed1', dashed: true },
+    { key: 'E', name: 'Расхождение E = измерено − прогноз', data: valid.map((p) => [t(p), num(p.E)] as SeriesPoint), yAxis: 1, color: '#fa541c' },
+    { key: 'level', name: 'Уровень расхождения 0–4', data: valid.map((p) => [t(p), num(p.level)] as SeriesPoint), yAxis: 1, color: '#a8071a', step: true },
   ];
 }
 
@@ -293,7 +295,7 @@ export default function EngineerPage() {
             Графики
             {equipment.length > 1 && (
               <Segmented
-                options={equipment.map((e) => e.code)}
+                options={equipment.map((e) => ({ label: eqLabel(e.code), value: e.code }))}
                 value={selected ?? undefined}
                 onChange={(v) => setSelected(String(v))}
               />
@@ -331,10 +333,15 @@ export default function EngineerPage() {
             {
               key: 'ml',
               label: 'ML-модель (48 ч)',
-              children: ml.length ? (
-                <TimeChart series={mlS} yNames={['°C', 'E, уровень']} />
-              ) : (
-                <Empty description="Нет результатов ML-модели" />
+              children: (
+                <>
+                  <MlExplainerPanel fit={ml[ml.length - 1]?.fit} />
+                  {ml.length ? (
+                    <TimeChart series={mlS} yNames={['°C', 'E, °C; уровень']} />
+                  ) : (
+                    <Empty description="Нет результатов ML-модели" />
+                  )}
+                </>
               ),
             },
             {

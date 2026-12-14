@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Col, DatePicker, Divider, Form, Input, InputNumber, Modal, Row, Select, Typography } from 'antd';
 import { Instrument, Protocol, ProtocolBody, ScheduleItem, TestParam, TestType, testsApi } from '../../api/endpoints';
 import { dayjs, fmtDate } from '../../utils/format';
+import { eqLabel, labLabel, paramName, unitLabel } from '../../utils/labels';
 
 interface Props {
   open: boolean;
@@ -82,7 +83,7 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
     () =>
       schedule.map((s) => ({
         value: s.id,
-        label: `${s.equipmentCode ?? ''} — ${s.testTypeName ?? s.testTypeCode ?? ''}${s.laboratory ? ' (' + s.laboratory + ')' : ''}`,
+        label: `${eqLabel(s.equipmentCode)} — ${s.testTypeName ?? s.testTypeCode ?? ''}${s.laboratory ? ' (' + labLabel(s.laboratory) + ')' : ''}`,
       })),
     [schedule],
   );
@@ -170,10 +171,10 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
             {(tt.conditionParameters ?? []).length === 0 && <Typography.Text type="secondary">Не требуются</Typography.Text>}
             <Row gutter={12}>
               {(tt.conditionParameters ?? []).map((p) => (
-                <Col span={8} key={p.code}>
+                <Col xs={24} sm={12} md={8} key={p.code}>
                   <Form.Item
                     name={['conditions', p.code]}
-                    label={`${p.name ?? p.code}${p.unit ? ', ' + p.unit : ''}`}
+                    label={`${p.name ?? paramName(p.code)}${p.unit ? ', ' + unitLabel(p.unit) : ''}`}
                     extra={normText(p, 'min', 'max') ? `допустимо ${normText(p, 'min', 'max')}` : undefined}
                     rules={[{ required: true, message: 'Введите значение' }]}
                   >
@@ -187,10 +188,10 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
             </Divider>
             <Row gutter={12}>
               {(tt.resultParameters ?? []).map((p) => (
-                <Col span={8} key={p.code}>
+                <Col xs={24} sm={12} md={8} key={p.code}>
                   <Form.Item
                     name={['results', p.code]}
-                    label={`${p.name ?? p.code}${p.unit ? ', ' + p.unit : ''}`}
+                    label={`${p.name ?? paramName(p.code)}${p.unit ? ', ' + unitLabel(p.unit) : ''}`}
                     extra={normText(p, 'normMin', 'normMax') ? `норма ${normText(p, 'normMin', 'normMax')}` : undefined}
                     rules={[{ required: true, message: 'Введите значение' }]}
                   >

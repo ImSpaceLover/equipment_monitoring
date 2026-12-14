@@ -1,5 +1,5 @@
 import { Badge, Button, Layout, Menu, Space, Tooltip } from 'antd';
-import { LogoutOutlined } from '@ant-design/icons';
+import { LogoutOutlined, UserOutlined } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { hasRole, useAuth } from '../auth';
 import { useStompStatus } from '../hooks/useTopic';
@@ -9,10 +9,11 @@ const ITEMS: { key: string; label: string; roles: string[] }[] = [
   { key: '/operator', label: 'Оперативный контроль', roles: ['OPERATOR'] },
   { key: '/lab', label: 'Испытания', roles: ['LAB'] },
   { key: '/engineer', label: 'Состояние ТСН', roles: ['ENGINEER'] },
+  { key: '/engineer/history', label: 'История оборудования', roles: ['ENGINEER'] },
   { key: '/engineer/reports', label: 'Отчёты и задания', roles: ['ENGINEER'] },
   { key: '/engineer/settings', label: 'Настройка', roles: ['ENGINEER'] },
   { key: '/admin', label: 'Администрирование', roles: ['ADMIN'] },
-  { key: '/demo', label: 'Демо-сценарии', roles: ['ENGINEER'] },
+  { key: '/demo', label: 'Демонстрация сценариев', roles: ['DEMO'] },
 ];
 
 function ConnectionIndicator() {
@@ -25,7 +26,7 @@ function ConnectionIndicator() {
   return (
     <Tooltip title={map.tip}>
       <span data-testid="stomp-status">
-        <Badge status={map.status} text={<span style={{ color: 'rgba(255,255,255,.85)' }}>{map.text}</span>} />
+        <Badge status={map.status} text={<span className="conn-text" style={{ color: 'rgba(255,255,255,.85)' }}>{map.text}</span>} />
       </span>
     </Tooltip>
   );
@@ -55,15 +56,21 @@ export default function AppLayout() {
           />
         )}
         {!user && <div className="spacer" />}
-        <Space size="large">
+        <Space size="middle" className="header-right">
           {user && <ConnectionIndicator />}
           {user && (
-            <span className="user">
-              {user.fullName || user.login} · {user.roleName || ROLE_NAMES[user.role] || user.role}
-            </span>
+            <Tooltip title={`${user.fullName || user.login} · ${ROLE_NAMES[user.role] || user.roleName || user.role}`}>
+              <span className="user" tabIndex={0}>
+                <UserOutlined aria-hidden />
+                <span className="user-text">
+                  {user.fullName || user.login}
+                </span>
+              </span>
+            </Tooltip>
           )}
           {user && (
             <Button
+              aria-label="Выйти из системы"
               icon={<LogoutOutlined />}
               size="small"
               onClick={() => {
@@ -71,7 +78,7 @@ export default function AppLayout() {
                 nav('/login');
               }}
             >
-              Выход
+              <span className="logout-text">Выход</span>
             </Button>
           )}
         </Space>

@@ -169,3 +169,15 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     (storage/other without a channel) are not tied to a unit and appear only without `equipmentId`.
 54. ML history over long ranges is bucketed like the thermal history (<= ~2000 points, at least 1 h): mean of
     the prediction and the measured oil temperature, the highest `level` within the bucket.
+55. The UI shows codes in words through one dictionary (`frontend/src/utils/labels.ts`): equipment codes
+    `TSN-n` as `ТСН-n`, parameter codes by name and unit, statuses, laboratories, audit actions, roles,
+    model versions as their training time. JSON views of reports and audit details use the same dictionary and
+    hide technical ids. Unknown codes fall back to a humanised form instead of being hidden.
+56. «Полный расчёт» renders each step of IEC 60076-7 as formula, substituted values and result. The result shown
+    is the server value; the browser recomputes the step from the same inputs only to check it and marks a
+    mismatch, so a display bug cannot silently change a number.
+57. «История оборудования» filters warnings and ASU TP events by the selected model-time period; protocols, work
+    orders and I&C failures carry wall-clock dates and are listed completely, because the two clocks cannot be
+    put on one axis while the emulator runs accelerated.
+58. For ML warnings `value` and `setpoint` are the residual level (0-4), not a temperature; the UI marks them as
+    «ур. n» and explains the ML outputs (prediction, measurement, E, FIT, level) wherever they are shown.

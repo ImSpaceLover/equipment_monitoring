@@ -52,15 +52,27 @@ the compose network; each Spring service serves its OpenAPI description at `/v3/
 
 | Login / password | Role | Main screen |
 | --- | --- | --- |
-| `operator` / `operator` | operational staff | I&C channel status, communication failures, sessions |
-| `lab` / `lab` | test laboratory staff | test schedule, protocol entry, validation remarks, PDF |
-| `engineer` / `engineer` | electroshop engineer | TSN cards, charts, warnings and explanations, reports, work orders, settings |
+| `operator` / `operator` | operational staff | summary per TSN (location, link, key values, warning level), I&C channel status, communication failures, sessions |
+| `lab` / `lab` | test laboratory staff | equipment with its location and next test, test schedule, protocol entry, validation remarks, measuring instruments, PDF |
+| `engineer` / `engineer` | electroshop engineer | TSN cards, charts, warnings, step-by-step calculation with substituted values, equipment history, reports, work orders, settings |
 | `admin` / `admin` | administrator | users, audit log, backups, system overview (and all other screens) |
-| `demo` / `demo` | демонстрация сценариев | запуск сценариев эмулятора, наблюдение за ТСН |
+| `demo` / `demo` | scenario demonstration | starts emulator scenarios and watches the warnings they cause (read-only) |
+
+## User interface
+
+- Equipment is shown as ТСН-1 / ТСН-2; parameters, units, statuses, laboratories, audit actions and model versions
+  are shown in words (`frontend/src/utils/labels.ts`). The codes stay unchanged in the APIs.
+- **Полный расчёт** (engineer) shows every IEC 60076-7 step as formula → substituted values → result; the browser
+  recomputes each step and marks a step that does not match the server value.
+- **История оборудования** (engineer) shows the whole stored period of one TSN (charts, maximum temperatures,
+  warnings, ASU TP events, test protocols, work orders, I&C failures).
+- The ML model is explained where its results appear: a short hint on the TSN card and in the warnings feed, and
+  a «Что делает ML-модель и как читать её результаты» panel above the ML charts and in **Настройка → ML-модели**.
+- Layout works from 375 px wide: tables scroll horizontally inside their card, the header shrinks to icons.
 
 ## Demo scenarios
 
-Log in as `demo` (or `admin`), open **Демо-сценарии** and start a scenario for TSN-1 or TSN-2 (or call the emulator REST
+Log in as `demo` (or `admin`), open **Демонстрация сценариев** and start a scenario for TSN-1 or TSN-2 (or call the emulator REST
 API on port 8090):
 
 | Scenario | What happens |

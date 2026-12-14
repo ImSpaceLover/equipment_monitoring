@@ -11,6 +11,7 @@ const DEMO = [
   ['operator', 'оперативный персонал'],
   ['engineer', 'инженер'],
   ['admin', 'администратор'],
+  ['demo', 'запуск демонстрационных сценариев'],
 ];
 
 export default function LoginPage() {
@@ -41,7 +42,7 @@ export default function LoginPage() {
 
   return (
     <div className="login-page">
-      <Card style={{ width: 380 }}>
+      <Card style={{ width: 380, maxWidth: '100%' }}>
         <Typography.Title level={4} style={{ marginTop: 0 }}>
           Мониторинг и диагностика ТСН
         </Typography.Title>

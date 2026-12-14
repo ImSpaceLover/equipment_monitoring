@@ -158,6 +158,8 @@ export type SeriesPoint = [number, number | null];
 export interface ThermalHistory {
   from?: string;
   to?: string;
+  /** seconds per chart point (long ranges are averaged) */
+  bucketSeconds?: number;
   series: Record<string, SeriesPoint[]>;
 }
 
@@ -234,6 +236,7 @@ export interface Equipment {
 export interface PassportValue {
   parameterCode: string;
   name?: string;
+  parameterName?: string;
   unit?: string | null;
   valueNum?: number | null;
   valueText?: string | null;
@@ -330,6 +333,7 @@ export function normalizeHistory(data: unknown): ThermalHistory {
   if (!data || typeof data !== 'object') return out;
   const d = data as Record<string, unknown>;
   out.from = d.from as string | undefined;
+  if (typeof d.bucketSeconds === 'number') out.bucketSeconds = d.bucketSeconds;
   out.to = d.to as string | undefined;
   const raw = (d.series ?? d.points ?? d) as unknown;
   // diagnostics-service returns camelCase point fields; charts use parameter codes
@@ -390,7 +394,18 @@ export const authApi = {
   backups: async () => asArray<Backup>(await api.get('/admin/backups')),
   backup: () => api.post<unknown>('/admin/backup'),
   downloadBackup: (name: string) => downloadFile(`/admin/backups/${enc(name)}/download`, name),
+  /** api-gateway: health of every service (ADMIN) */
+  system: async () => asArray<ServiceHealth>(await api.get('/admin/system', undefined, { silent: true })),
 };
+
+export interface ServiceHealth {
+  service: string;
+  title?: string;
+  status: 'UP' | 'DOWN' | string;
+  responseMs?: number | null;
+  url?: string;
+  error?: string | null;
+}
 
 // ---------- collector ----------
 export const collectorApi = {
@@ -403,6 +418,11 @@ export const collectorApi = {
     asArray<Failure & { equipmentId?: string | null }>(
       await api.get('/collector/failures', { status }, { silent: true }),
     ).map((f) => ({ ...f, equipmentCode: f.equipmentCode ?? f.equipmentId })),
+  /** failures of one unit, optionally in a wall-clock period */
+  failuresFor: async (code: string, q: { from?: string; to?: string; limit?: number } = {}) =>
+    asArray<Failure & { equipmentId?: string | null }>(
+      await api.get('/collector/failures', { status: 'all', equipmentId: code, limit: 1000, ...q }, { silent: true }),
+    ).map((f) => ({ ...f, equipmentCode: f.equipmentCode ?? f.equipmentId })),
   confirmFailure: (id: number) => api.post(`/collector/failures/${id}/confirm`),
   sessions: async () => asArray<CommSession>(await api.get('/collector/sessions', undefined, { silent: true })),
   equipment: async () => asArray<Equipment>(await api.get('/collector/equipment')),
@@ -413,7 +433,19 @@ export const collectorApi = {
 };
 
 // ---------- processing ----------
+export interface AsutpEvent {
+  id: number;
+  equipmentId?: string;
+  eventType?: string;
+  eventTypeName?: string;
+  ts?: string;
+  value?: unknown;
+  recordPath?: string | null;
+}
+
 export const processingApi = {
+  events: async (code: string, q: { from?: string; to?: string; limit?: number } = {}) =>
+    asArray<AsutpEvent>(await api.get('/processing/events', { equipmentId: code, limit: 1000, ...q }, { silent: true })),
   validityRules: async () => asArray<ValidityRule>(await api.get('/processing/validity-rules')),
   updateValidityRule: (
     id: number,
@@ -424,6 +456,8 @@ export const processingApi = {
 // ---------- tests ----------
 export const testsApi = {
   schedule: async () => asArray<ScheduleItem>(await api.get('/tests/schedule')),
+  /** equipment with name, location and status (readable by the laboratory) */
+  equipment: async () => asArray<Equipment>(await api.get('/tests/equipment')),
   testTypes: async () => asArray<Record<string, unknown>>(await api.get('/tests/test-types')).map(normTestType),
   instruments: async () =>
     asArray<Instrument & { verificationExpired?: boolean }>(await api.get('/tests/instruments')).map((i) => ({
@@ -444,6 +478,9 @@ export const testsApi = {
       }),
     );
   },
+  /** protocol list of one unit (no detail requests) */
+  protocolsFor: async (code: string) =>
+    asArray<Record<string, unknown>>(await api.get('/tests/protocols', { equipmentCode: code }, { silent: true })).map(normProtocol),
   protocol: (id: number) => api.get<Protocol>(`/tests/protocols/${id}`, undefined, { silent: true }),
   create: (b: ProtocolBody) => api.post<Protocol>('/tests/protocols', b),
   revise: (id: number, b: ProtocolBody) => api.post<Protocol>(`/tests/protocols/${id}/revise`, b),
@@ -460,6 +497,16 @@ export const diagApi = {
     asArray<MlPoint>(unwrapPoints(await api.get(`/diagnostics/ml/${enc(code)}/history`, { hours }, { silent: true }))),
   warnings: async (status: 'open' | 'all' = 'open') =>
     asArray<Warning>(await api.get('/diagnostics/warnings', { status }, { silent: true })),
+  /** complete warning history of one unit (model time) */
+  warningsFor: async (code: string, q: { from?: string; to?: string } = {}) =>
+    asArray<Warning>(
+      await api.get('/diagnostics/warnings', { status: 'all', equipmentId: code, limit: 5000, ...q }, { silent: true }),
+    ),
+  /** model-time span of the stored data */
+  extent: (code: string) =>
+    api.get<DataExtent>(`/diagnostics/thermal/${enc(code)}/extent`, undefined, { silent: true }),
+  mlHistoryRange: async (code: string, from: string, to: string) =>
+    asArray<MlPoint>(unwrapPoints(await api.get(`/diagnostics/ml/${enc(code)}/history`, { from, to }, { silent: true }))),
   ack: (id: number) => api.post<Warning>(`/diagnostics/warnings/${id}/ack`),
   explain: (code: string, ts?: string) =>
     api.get<Record<string, unknown>>(`/diagnostics/thermal/${enc(code)}/explain`, { ts }),
@@ -467,6 +514,14 @@ export const diagApi = {
   updateRule: (id: number, r: { threshold?: number | null; holdHours?: number | null; resetHours?: number | null }) =>
     api.put(`/diagnostics/rules/${id}`, r),
 };
+
+export interface DataExtent {
+  equipmentId: string;
+  from?: string | null;
+  to?: string | null;
+  mlFrom?: string | null;
+  mlTo?: string | null;
+}
 
 // ---------- ML ----------
 export const mlApi = {
@@ -497,6 +552,11 @@ export const reportsApi = {
   ) => api.post<WorkOrder>(`/reports/${reportId}/work-orders`, b),
   workOrders: async () =>
     asArray<WorkOrder>(await api.get('/work-orders')).map((w) => ({ ...w, createdBy: personName(w.createdBy) })),
+  workOrdersFor: async (code: string) =>
+    asArray<WorkOrder>(await api.get('/work-orders', { equipmentCode: code }, { silent: true })).map((w) => ({
+      ...w,
+      createdBy: personName(w.createdBy),
+    })),
   setWorkOrderStatus: (id: number, status: string) => api.put(`/work-orders/${id}`, { status }),
 };
 
