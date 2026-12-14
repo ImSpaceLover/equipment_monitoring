@@ -104,3 +104,20 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     `ml.residual`. A model-time jump back of more than 6 h resets the streaming state.
 35. `ml_model.train_from/train_to` span the whole data used; version `vYYYYmmddHHMMSS`. At startup the
     service also retrains when the active model file is missing (e.g. an empty `ml-models` volume).
+
+## diagnostics-service
+
+36. A hold-time extension at the same level is stored every minute but published (Kafka `alerts`, WebSocket)
+    only on create, raise, lower, reset and acknowledgement. Without any trigger the level is not lowered; the
+    warning stays until the 24 h reset. A trigger after a data gap longer than reset_hours resets the old
+    warning and opens a new one.
+37. An ML warning has source `ml` with the active ML_TOPOIL model; if none exists it falls back to source
+    `rule`. `rule_id` is always the rule of the current level. Acknowledgement time is wall time.
+38. A measured TOP_OIL is carried over minutes without a TOP_OIL message for at most 5 model minutes, then the
+    calculated temperature is used. Gaps up to 1440 minutes are stepped with the last inputs (wear counted,
+    values not stored); longer gaps restart from steady state. After a restart already counted minutes are not
+    added to L again.
+39. Invalid passport constants (including dt >= tau_w/2) stop the service at startup; on a periodic reload the
+    previous constants are kept and an error is logged.
+40. "Full calculation" keeps 48 model hours of step details in memory; older minutes are rebuilt from stored
+    values with dth1/dth2 taken as steady state (stated in the response).
