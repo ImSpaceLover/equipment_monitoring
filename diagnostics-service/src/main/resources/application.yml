@@ -1,0 +1,60 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: diagnostics-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:monitoring}?currentSchema=monitoring
+    username: ${DB_USER:monitoring}
+    password: ${DB_PASSWORD:monitoring}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        default_schema: monitoring
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: diagnostics-service
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      missing-topics-fatal: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+diagnostics:
+  # step details kept in memory per TSN for GET /thermal/{id}/explain (model minutes, 48 h)
+  explain-buffer-minutes: 2880
+  # a model minute waiting for a missing value is computed after this many wall ms without new data
+  idle-flush-ms: 5000
+  flush-check-ms: 1000
+  # reload of passport constants, rules and reference data (wall ms)
+  reload-ms: 60000
+
+logging:
+  level:
+    org.apache.kafka: WARN

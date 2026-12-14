@@ -1,0 +1,19 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  main:
+    web-application-type: reactive
+
+# Upstream URLs (defaults = compose host names): AUTH_URL, COLLECTOR_URL, TEST_URL, PROCESSING_URL,
+# DIAGNOSTICS_URL, DIAGNOSTICS_WS_URL (default: DIAGNOSTICS_URL with ws scheme), ML_URL, REPORT_URL, EMULATOR_URL
+jwt:
+  secret: ${JWT_SECRET}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

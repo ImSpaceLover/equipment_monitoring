@@ -1,0 +1,38 @@
+server:
+  port: 8086
+spring:
+  application:
+    name: report-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:monitoring}?currentSchema=monitoring
+    username: ${DB_USER:monitoring}
+    password: ${DB_PASSWORD:monitoring}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        default_schema: monitoring
+  flyway:
+    enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        max.block.ms: 5000
+# jwt.secret defaults to env JWT_SECRET (common JwtAutoConfiguration)
+reports:
+  # report content snapshots (JSON) are stored here; report.file_path points to the file
+  storage-dir: ${REPORTS_DIR:./data/reports}
+  test-service-url: ${TEST_SERVICE_URL:http://localhost:8082}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
