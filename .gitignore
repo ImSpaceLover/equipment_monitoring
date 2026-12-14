@@ -1,0 +1,14 @@
+target/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+deploy/.env
+deploy/certs/*.crt
+ml-twin/data/*.parquet
+ml-twin/models/
+*.log
+.idea/
+.vscode/

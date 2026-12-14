@@ -1,0 +1,35 @@
+# Optional override for building images behind an HTTPS proxy (corporate networks, sandboxes):
+#   put the proxy CA certificate(s) as deploy/certs/*.crt, then
+#   BUILD_HTTPS_PROXY=http://127.0.0.1:3128 docker compose -f docker-compose.yml -f docker-compose.proxy.yml up --build
+x-proxy-build: &proxy-build
+  network: host
+  args:
+    HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
+
+services:
+  asutp-emulator:
+    build:
+      <<: *proxy-build
+      context: ../asutp-emulator
+  ml-twin:
+    build:
+      <<: *proxy-build
+      context: ../ml-twin
+  frontend:
+    build:
+      <<: *proxy-build
+      context: ../frontend
+  collector-service:
+    build: { <<: *proxy-build, context: .., dockerfile: collector-service/Dockerfile }
+  test-service:
+    build: { <<: *proxy-build, context: .., dockerfile: test-service/Dockerfile }
+  processing-service:
+    build: { <<: *proxy-build, context: .., dockerfile: processing-service/Dockerfile }
+  diagnostics-service:
+    build: { <<: *proxy-build, context: .., dockerfile: diagnostics-service/Dockerfile }
+  report-service:
+    build: { <<: *proxy-build, context: .., dockerfile: report-service/Dockerfile }
+  auth-service:
+    build: { <<: *proxy-build, context: .., dockerfile: auth-service/Dockerfile }
+  api-gateway:
+    build: { <<: *proxy-build, context: .., dockerfile: api-gateway/Dockerfile }

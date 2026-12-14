@@ -1,0 +1,3 @@
+ru.electroshop.monitoring.common.security.JwtAutoConfiguration
+ru.electroshop.monitoring.common.security.ServletSecurityAutoConfiguration
+ru.electroshop.monitoring.common.audit.AuditAutoConfiguration

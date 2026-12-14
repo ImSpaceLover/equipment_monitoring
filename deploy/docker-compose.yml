@@ -1,0 +1,348 @@
+# Electroshop equipment monitoring - full demo stack.
+#   cd deploy && docker compose up --build
+# All settings have defaults here; override them in deploy/.env (see .env.example).
+
+x-spring-env: &spring-env
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: ${POSTGRES_DB:-monitoring}
+  DB_USER: ${POSTGRES_USER:-monitoring}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:-monitoring}
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  JWT_SECRET: ${JWT_SECRET:-demo-jwt-signing-key-change-me-0123456789abcdef}
+  DEMO_MODE: ${DEMO_MODE:-true}
+  TZ: UTC
+  JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=60 -Xss512k -XX:+UseSerialGC}
+
+x-app-depends: &app-depends
+  flyway:
+    condition: service_completed_successfully
+  kafka:
+    condition: service_healthy
+  kafka-init:
+    condition: service_completed_successfully
+
+x-spring-health: &spring-health
+  interval: 10s
+  timeout: 5s
+  retries: 30
+  start_period: 60s
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-monitoring}
+      POSTGRES_USER: ${POSTGRES_USER:-monitoring}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monitoring}
+      TIMESCALEDB_TELEMETRY: "off"
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../db/init/010_timescaledb_in_monitoring.sql:/docker-entrypoint-initdb.d/010_timescaledb_in_monitoring.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  flyway:
+    image: flyway/flyway:11
+    command: >
+      -url=jdbc:postgresql://postgres:5432/${POSTGRES_DB:-monitoring}
+      -user=${POSTGRES_USER:-monitoring} -password=${POSTGRES_PASSWORD:-monitoring}
+      -schemas=public -connectRetries=30
+      -locations=filesystem:/flyway/sql,filesystem:/flyway/callbacks
+      migrate
+    volumes:
+      - ../db/migration:/flyway/sql:ro
+      - ../db/callbacks:/flyway/callbacks:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exit 0"]
+    restart: "no"
+
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  kafka-init:
+    image: apache/kafka:4.1.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        for t in telemetry.raw telemetry.valid tests.results thermal.calc ml.residual alerts system.health notifications audit; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic "$$t" --partitions 1 --replication-factor 1
+        done
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+    healthcheck:
+      test: ["CMD-SHELL", "exit 0"]
+    restart: "no"
+
+  asutp-emulator:
+    build:
+      context: ../asutp-emulator
+      additional_contexts:
+        certs: ./certs
+    environment:
+      DEMO_MODE: ${DEMO_MODE:-true}
+      TIME_SCALE: ${TIME_SCALE:-}
+      MODEL_START: ${MODEL_START:-}
+      OPCUA_ENDPOINT: opc.tcp://0.0.0.0:4840/
+      TZ: UTC
+    ports:
+      - "4840:4840"
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8090/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  collector-service:
+    build:
+      context: ..
+      dockerfile: collector-service/Dockerfile
+    environment:
+      <<: *spring-env
+    depends_on:
+      <<: *app-depends
+      asutp-emulator:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      <<: *spring-health
+    restart: unless-stopped
+
+  test-service:
+    build:
+      context: ..
+      dockerfile: test-service/Dockerfile
+    environment:
+      <<: *spring-env
+    depends_on:
+      <<: *app-depends
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      <<: *spring-health
+    restart: unless-stopped
+
+  processing-service:
+    build:
+      context: ..
+      dockerfile: processing-service/Dockerfile
+    environment:
+      <<: *spring-env
+      TEST_SERVICE_URL: http://test-service:8082
+    depends_on:
+      <<: *app-depends
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8083 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      <<: *spring-health
+    restart: unless-stopped
+
+  diagnostics-service:
+    build:
+      context: ..
+      dockerfile: diagnostics-service/Dockerfile
+    environment:
+      <<: *spring-env
+    depends_on:
+      <<: *app-depends
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8084 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      <<: *spring-health
+    restart: unless-stopped
+
+  ml-twin:
+    build:
+      context: ../ml-twin
+      additional_contexts:
+        certs: ./certs
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-monitoring}
+      DB_USER: ${POSTGRES_USER:-monitoring}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-monitoring}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      JWT_SECRET: ${JWT_SECRET:-demo-jwt-signing-key-change-me-0123456789abcdef}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      MODELS_DIR: /models
+      DOCS_DIR: /app/docs
+      TZ: UTC
+    volumes:
+      - ml-models:/models
+      - ../docs:/app/docs
+    depends_on:
+      <<: *app-depends
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8085/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 60s
+    restart: unless-stopped
+
+  report-service:
+    build:
+      context: ..
+      dockerfile: report-service/Dockerfile
+    environment:
+      <<: *spring-env
+      TEST_SERVICE_URL: http://test-service:8082
+    depends_on:
+      <<: *app-depends
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8086 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      <<: *spring-health
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: ..
+      dockerfile: auth-service/Dockerfile
+    environment:
+      <<: *spring-env
+      BACKUP_DIR: /backups
+    volumes:
+      - backups:/backups
+    depends_on:
+      <<: *app-depends
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8087 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      <<: *spring-health
+    restart: unless-stopped
+
+  # Sidecar that performs pg_dump on request of auth-service (request files in the shared "backups" volume)
+  backup-agent:
+    image: timescale/timescaledb:latest-pg16
+    entrypoint: ["/bin/sh", "/backup-agent.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-monitoring}
+      PGUSER: ${POSTGRES_USER:-monitoring}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-monitoring}
+      BACKUP_DIR: /backups
+    volumes:
+      - backups:/backups
+      - ./backup-agent.sh:/backup-agent.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/backup-agent.alive"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: ..
+      dockerfile: api-gateway/Dockerfile
+    environment:
+      <<: *spring-env
+    ports:
+      - "8080:8080"
+    depends_on:
+      <<: *app-depends
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      <<: *spring-health
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+      additional_contexts:
+        certs: ./certs
+    ports:
+      - "3000:80"
+    depends_on:
+      api-gateway:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@example.org}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    volumes:
+      - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
+    ports:
+      - "5050:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/misc/ping || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  kafka-ui:
+    image: kafbat/kafka-ui:latest
+    environment:
+      KAFKA_CLUSTERS_0_NAME: monitoring
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "false"
+    ports:
+      - "8089:8080"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  ml-models:
+  backups:

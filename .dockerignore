@@ -1,0 +1,10 @@
+**/target
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+.git
+frontend
+ml-twin
+asutp-emulator
+docs
+deploy/pgadmin
