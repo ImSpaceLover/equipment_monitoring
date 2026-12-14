@@ -153,7 +153,7 @@ scripts/acceptance.sh
 
 That builds and starts the stack and runs all steps; the fan-failure step can take up to 30 minutes.
 Variants: `--skip-up` for a stack that is already running, `--steps 3,7` or `--steps 2-9` for selected steps.
-The last run passed all 9 steps (step 1 run on its own, then 2–9 with `--skip-up`):
+The last run, from a clean state (`docker compose down -v`, then `scripts/acceptance.sh`), passed all 9 steps:
 
 ```
 PASS  1. docker compose up --build: all containers healthy, ML model active for both TSN
