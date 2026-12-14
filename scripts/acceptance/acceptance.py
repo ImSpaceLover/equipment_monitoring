@@ -343,7 +343,7 @@ def step7():
     sched = lab.get("/api/tests/schedule")
     item = next(s for s in sched if s.get("testTypeCode") == "INSULATION_RESISTANCE" and s.get("equipmentCode") == "TSN-1")
     instruments = lab.get("/api/tests/instruments")
-    instr = next(i for i in instruments if not i.get("expired") and "MIC" in i.get("name", ""))
+    instr = next(i for i in instruments if not i.get("verificationExpired", i.get("expired")) and "MIC" in i.get("name", ""))
     today = dt.date.today().isoformat()
     body = {"equipmentTestTypeId": item["id"], "testDate": today, "instrumentId": instr["id"],
             "results": [{"parameterCode": "INSULATION_R", "value": 2500}],

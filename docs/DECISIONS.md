@@ -121,3 +121,22 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     previous constants are kept and an error is logged.
 40. "Full calculation" keeps 48 model hours of step details in memory; older minutes are rebuilt from stored
     values with dth1/dth2 taken as steady state (stated in the response).
+
+## test-service and report-service
+
+41. Validation remarks have no table in the schema. They are kept in memory, in the audit event
+    `PROTOCOL_VALIDATION` (details = the whole callback body, read back from `audit_log` after a restart) and,
+    failing both, rebuilt from invalid `test_result` reasons, conditions vs `test_condition` and the instrument
+    verification date. If the check result is unknown at approval, approve answers 409 and re-sends `tests.results`.
+42. `tests.results` and audit events are sent after the DB commit. TEST_CONDITIONS / INSTRUMENT_VERIFICATION
+    remarks invalidate all results of the protocol, UNIT_RANGE only the named one.
+43. Protocol numbers `П-<year>-<NNNN>`; a revision keeps the number with revision + 1 and `previous_id`; the
+    original stays `needs_fix`.
+44. Schedule check: a one-minute tick, acting every minute in demo mode, otherwise at startup and daily after
+    06:00. The same item/kind is re-published at most every 10 minutes (demo) or 20 hours.
+45. A report stores a JSON snapshot of its content at creation (`report.file_path`); status, approval and work
+    orders are read live. `period_from/to` hold the wall-time period; with `lastModelDay` (or no dates) the
+    model-time sections use the latest model day in `calc_value`. Every section states its time base.
+46. Recommendations: warning level >= 3 -> extra tests of all test types of the unit; ML warning -> check the
+    cooling system; overdue tests -> carry them out; otherwise normal operation.
+47. PDF and DOCX share one A4 landscape layout, timestamps in UTC; PDF embeds DejaVu Sans from the classpath.

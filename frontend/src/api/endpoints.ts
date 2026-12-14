@@ -331,8 +331,14 @@ export function normalizeHistory(data: unknown): ThermalHistory {
   const d = data as Record<string, unknown>;
   out.from = d.from as string | undefined;
   out.to = d.to as string | undefined;
-  const raw = (d.series ?? d) as unknown;
-  const pushPoint = (key: string, ts: unknown, v: unknown) => {
+  const raw = (d.series ?? d.points ?? d) as unknown;
+  // diagnostics-service returns camelCase point fields; charts use parameter codes
+  const KEY: Record<string, string> = {
+    thetaH: 'THETA_H', thetaOCalc: 'THETA_O_CALC', topOil: 'TOP_OIL', ambient: 'AMBIENT', iHv: 'I_HV',
+    V: 'V', L: 'L', remainingLifeH: 'REMAINING_LIFE', remainingLifePct: 'REMAINING_LIFE_PCT',
+  };
+  const pushPoint = (rawKey: string, ts: unknown, v: unknown) => {
+    const key = KEY[rawKey] ?? rawKey;
     const t = toMillis(ts);
     if (Number.isNaN(t)) return;
     (out.series[key] ||= []).push([t, v == null ? null : Number(v)]);
@@ -412,9 +418,26 @@ export const processingApi = {
 // ---------- tests ----------
 export const testsApi = {
   schedule: async () => asArray<ScheduleItem>(await api.get('/tests/schedule')),
-  testTypes: async () => asArray<TestType>(await api.get('/tests/test-types')),
-  instruments: async () => asArray<Instrument>(await api.get('/tests/instruments')),
-  protocols: async (silent = false) => asArray<Protocol>(await api.get('/tests/protocols', undefined, { silent })),
+  testTypes: async () => asArray<Record<string, unknown>>(await api.get('/tests/test-types')).map(normTestType),
+  instruments: async () =>
+    asArray<Instrument & { verificationExpired?: boolean }>(await api.get('/tests/instruments')).map((i) => ({
+      ...i,
+      expired: i.expired ?? i.verificationExpired,
+    })),
+  protocols: async (silent = false) => {
+    const list = asArray<Record<string, unknown>>(await api.get('/tests/protocols', undefined, { silent }));
+    // remarks/results live only in the protocol detail; load it for protocols that are not approved
+    return Promise.all(
+      list.map(async (row) => {
+        if (row.status === 'approved') return normProtocol(row);
+        try {
+          return normProtocol({ ...row, ...((await api.get(`/tests/protocols/${row.id}`, undefined, { silent: true })) as object) });
+        } catch {
+          return normProtocol(row);
+        }
+      }),
+    );
+  },
   protocol: (id: number) => api.get<Protocol>(`/tests/protocols/${id}`, undefined, { silent: true }),
   create: (b: ProtocolBody) => api.post<Protocol>('/tests/protocols', b),
   revise: (id: number, b: ProtocolBody) => api.post<Protocol>(`/tests/protocols/${id}/revise`, b),
@@ -428,7 +451,7 @@ export const diagApi = {
   thermalHistory: async (code: string, q: { hours?: number; from?: string; to?: string }) =>
     normalizeHistory(await api.get(`/diagnostics/thermal/${enc(code)}/history`, q, { silent: true })),
   mlHistory: async (code: string, hours = 48) =>
-    asArray<MlPoint>(await api.get(`/diagnostics/ml/${enc(code)}/history`, { hours }, { silent: true })),
+    asArray<MlPoint>(unwrapPoints(await api.get(`/diagnostics/ml/${enc(code)}/history`, { hours }, { silent: true }))),
   warnings: async (status: 'open' | 'all' = 'open') =>
     asArray<Warning>(await api.get('/diagnostics/warnings', { status }, { silent: true })),
   ack: (id: number) => api.post<Warning>(`/diagnostics/warnings/${id}/ack`),
@@ -471,3 +494,39 @@ export const emulatorApi = {
   stop: (name: string, tsn: string) => api.post(`/emulator/scenarios/${enc(name)}/stop?tsn=${enc(tsn)}`),
   state: (): Promise<unknown> => api.get('/emulator/state', undefined, { silent: true }),
 };
+
+/** diagnostics-service wraps history rows as {points: [...]} */
+function unwrapPoints(data: unknown): unknown {
+  return data && typeof data === 'object' && !Array.isArray(data) && Array.isArray((data as { points?: unknown }).points)
+    ? (data as { points: unknown[] }).points
+    : data;
+}
+
+type Rec = Record<string, unknown>;
+const personName = (p: unknown): string | undefined =>
+  p == null ? undefined : typeof p === 'object' ? String((p as Rec).fullName ?? (p as Rec).login ?? '') : String(p);
+
+/** test-service: results/conditions use parameterCode, regulationCode */
+function normTestType(t: Rec): TestType {
+  const params = (arr: unknown): TestParam[] =>
+    (Array.isArray(arr) ? (arr as Rec[]) : []).map((p) => ({ ...p, code: String(p.code ?? p.parameterCode) }) as TestParam);
+  return {
+    ...(t as unknown as TestType),
+    regulation: (t.regulation ?? t.regulationCode ?? null) as string | null,
+    resultParameters: params(t.resultParameters ?? t.results),
+    conditionParameters: params(t.conditionParameters ?? t.conditions),
+  };
+}
+
+/** test-service: validationState pending|ok|remarks; createdBy/approvedBy are user objects */
+function normProtocol(p: Rec): Protocol {
+  const vs = p.validationState as string | undefined;
+  const instrument = p.instrument as Rec | undefined;
+  return {
+    ...(p as unknown as Protocol),
+    validated: (p.validated as boolean | undefined) ?? (vs ? vs !== 'pending' : undefined),
+    createdBy: personName(p.createdBy),
+    approvedBy: personName(p.approvedBy) ?? null,
+    instrumentId: (p.instrumentId as number | undefined) ?? (instrument?.id as number | undefined) ?? null,
+  };
+}
