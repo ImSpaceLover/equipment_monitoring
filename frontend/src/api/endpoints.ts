@@ -466,7 +466,7 @@ export const reportsApi = {
 
 // ---------- emulator ----------
 export const emulatorApi = {
-  scenarios: (): Promise<unknown> => api.get('/emulator/scenarios'),
+  scenarios: (): Promise<unknown> => api.get('/emulator/scenarios', undefined, { silent: true }),
   start: (name: string, tsn: string) => api.post(`/emulator/scenarios/${enc(name)}/start?tsn=${enc(tsn)}`),
   stop: (name: string, tsn: string) => api.post(`/emulator/scenarios/${enc(name)}/stop?tsn=${enc(tsn)}`),
   state: (): Promise<unknown> => api.get('/emulator/state', undefined, { silent: true }),

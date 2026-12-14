@@ -7,7 +7,6 @@ type Handler = (body: unknown, msg: IMessage) => void;
 
 let client: Client | null = null;
 let status: StompStatus = 'disconnected';
-let clientToken: string | null = null;
 const statusListeners = new Set<(s: StompStatus) => void>();
 // topic -> handlers; subscriptions are re-created on every (re)connect
 const handlers = new Map<string, Set<Handler>>();
@@ -46,7 +45,6 @@ function subscribeTopic(topic: string) {
 function start() {
   const token = getToken();
   if (!token) return;
-  clientToken = token;
   client = new Client({
     brokerURL: brokerUrl(token),
     connectHeaders: { Authorization: `Bearer ${token}` },
@@ -60,7 +58,6 @@ function start() {
       if (t && client) {
         client.brokerURL = brokerUrl(t);
         client.connectHeaders = { Authorization: `Bearer ${t}` };
-        clientToken = t;
       }
       setStatus('connecting');
     },
@@ -82,7 +79,6 @@ function start() {
 async function stop() {
   const c = client;
   client = null;
-  clientToken = null;
   subs.clear();
   if (c) await c.deactivate();
   setStatus('disconnected');

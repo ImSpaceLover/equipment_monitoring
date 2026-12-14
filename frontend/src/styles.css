@@ -13,4 +13,4 @@ body { background: #f0f2f5; }
 .markdown pre { background: #f6f8fa; padding: 8px; overflow: auto; }
 .markdown table { border-collapse: collapse; margin: 8px 0; }
 .markdown th, .markdown td { border: 1px solid #ddd; padding: 4px 8px; }
-.login-page { min-height: 100%; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #001529, #1f5fa8); }
+.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #001529, #1f5fa8); }

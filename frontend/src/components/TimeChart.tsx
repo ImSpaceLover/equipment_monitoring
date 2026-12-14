@@ -1,4 +1,16 @@
-import ReactECharts from 'echarts-for-react';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
+import * as echarts from 'echarts/core';
+import { LineChart } from 'echarts/charts';
+import {
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+
+echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, MarkLineComponent, CanvasRenderer]);
 import { useMemo } from 'react';
 import { SeriesPoint } from '../api/endpoints';
 import { dayjs, PARAM_NAMES } from '../utils/format';
@@ -68,5 +80,5 @@ export default function TimeChart({
     }),
     [series, yNames, markLines],
   );
-  return <ReactECharts option={option} style={{ height }} notMerge lazyUpdate showLoading={loading} />;
+  return <ReactEChartsCore echarts={echarts} option={option} style={{ height }} notMerge lazyUpdate showLoading={loading} />;
 }
