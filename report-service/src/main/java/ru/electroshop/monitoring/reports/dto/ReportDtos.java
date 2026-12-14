@@ -71,12 +71,6 @@ public final class ReportDtos {
                                 List<ProtocolRow> protocols, List<EventRow> events, List<ScheduleRow> overdueTests,
                                 List<Recommendation> recommendations, List<WorkOrderDto> workOrders,
                                 UserRef createdBy, Instant createdAt, UserRef approvedBy, Instant approvedAt) {
-        public ReportContent withState(String status, UserRef approvedBy, Instant approvedAt, List<WorkOrderDto> wo,
-                                       UserRef createdBy, Instant createdAt) {
-            return new ReportContent(id, status, revision, periodFrom, periodTo, modelPeriodFrom, modelPeriodTo,
-                    lastModelDay, timeBases, generatedAt, equipment, summary, warnings, failures, protocols, events,
-                    overdueTests, recommendations, wo, createdBy, createdAt, approvedBy, approvedAt);
-        }
     }
 
     public record ReportSummaryDto(Integer id, LocalDate periodFrom, LocalDate periodTo, String status, int revision,

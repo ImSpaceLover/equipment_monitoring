@@ -20,7 +20,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * Swagger UI, /ws/** (WebSocket handshake; the token is checked by the gateway), /api/auth/login, /api/auth/refresh.
  * A service may declare its own SecurityFilterChain bean to replace this one.
  */
-@AutoConfiguration(after = JwtAutoConfiguration.class)
+@AutoConfiguration(after = JwtAutoConfiguration.class, beforeName = {
+        "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration",
+        "org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration",
+        "org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration"})
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnClass(name = "org.springframework.security.web.SecurityFilterChain")
 @EnableMethodSecurity
