@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import ru.electroshop.monitoring.common.security.CurrentUser;
 import ru.electroshop.monitoring.common.security.MonitoringPrincipal;
+import ru.electroshop.monitoring.diagnostics.dto.DataExtentDto;
 import ru.electroshop.monitoring.diagnostics.dto.EquipmentStateDto;
 import ru.electroshop.monitoring.diagnostics.dto.ExplainDto;
 import ru.electroshop.monitoring.diagnostics.dto.MethodDto;
@@ -67,7 +68,15 @@ public class DiagnosticsController {
         return queries.thermalHistory(equipmentId, from, to, hours);
     }
 
-    @Operation(summary = "ML residual series: hourly prediction, measured TOP_OIL, E, level")
+    @Operation(summary = "Model-time span of the stored data: first/last thermal calculation minute (from, to) "
+            + "and first/last ML hour (mlFrom, mlTo); null when there is none")
+    @GetMapping("/thermal/{equipmentId}/extent")
+    public DataExtentDto extent(@PathVariable String equipmentId) {
+        return queries.extent(equipmentId);
+    }
+
+    @Operation(summary = "ML residual series: hourly prediction, measured TOP_OIL, E, level; long ranges are "
+            + "bucketed to <= ~2000 points (mean prediction/measurement, highest level of the bucket)")
     @GetMapping("/ml/{equipmentId}/history")
     public MlHistoryDto mlHistory(@PathVariable String equipmentId,
                                   @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
@@ -83,7 +92,8 @@ public class DiagnosticsController {
         return queries.explain(equipmentId, ts);
     }
 
-    @Operation(summary = "Warnings; status = active | acknowledged | reset | open | all (default all)")
+    @Operation(summary = "Warnings, newest first; status = active | acknowledged | reset | open | all (default all); "
+            + "from/to filter raised_at (model time); limit 1..5000 (default 500)")
     @GetMapping("/warnings")
     public List<WarningDto> warnings(@RequestParam(required = false, defaultValue = "all") String status,
                                      @RequestParam(required = false) String equipmentId,

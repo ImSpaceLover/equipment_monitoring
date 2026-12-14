@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProtocolPdfRendererTest {
@@ -44,6 +45,14 @@ class ProtocolPdfRendererTest {
         String text = new PdfTextExtractor(reader).getTextFromPage(1);
         assertTrue(text.contains("П-2026-0001"), text);
         assertTrue(text.contains("Иванова"), text);
+        // display names instead of implementation codes
+        assertTrue(text.contains("ТСН-1 - Рабочий ТСН-1"), text);
+        assertTrue(text.contains("требует исправления"), text);
+        assertTrue(text.contains("МОм"), text);
+        assertTrue(text.contains("условия испытаний не соответствуют нормам"), text);
+        for (String raw : List.of("TSN", "INSULATION_RESISTANCE", "TEST_CONDITIONS", "MOhm", "needs_fix", "remarks")) {
+            assertFalse(text.contains(raw), raw + " in " + text);
+        }
         reader.close();
     }
 }

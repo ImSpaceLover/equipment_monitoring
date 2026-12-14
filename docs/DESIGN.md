@@ -16,7 +16,7 @@ common/                 Kafka DTO records, topic names, codes, JWT + servlet sec
 asutp-emulator/         Python: emulator/ (server.py, model.py, scenarios.py, api.py, thermal.py), scenarios/*.yaml
 ml-twin/                Python: mltwin/ (api.py, consumer.py, features.py, train.py, predict.py, synth.py, thermal.py)
 frontend/               React + TS + Vite + antd + echarts + @stomp/stompjs, served by nginx
-db/migration/           V1__schema.sql, V2__timescale.sql (both unchanged), V3__seed.sql
+db/migration/           V1__schema.sql, V2__timescale.sql (both unchanged), V3__seed.sql, V4__demo_role.sql
 db/callbacks/           Flyway callback: creates TimescaleDB in schema monitoring before V2
 db/init/                Postgres init script (drops the image's pre-installed TimescaleDB from public)
 deploy/                 docker-compose.yml, .env.example, docker-compose.proxy.yml, certs/
@@ -172,20 +172,22 @@ For each (equipment, parameter) with rules (`THETA_H`, `TOP_OIL`, `ML_RESIDUAL_L
 
 ## 8. REST APIs (through the gateway, prefix `/api`)
 
-Roles: `LAB`, `OPERATOR`, `ENGINEER`, `ADMIN`. `ADMIN` is allowed everywhere.
+Roles: `LAB`, `OPERATOR`, `ENGINEER`, `ADMIN` (V3) and `DEMO` (V4, scenario demonstration). `ADMIN` is allowed
+everywhere.
 
 | Prefix | Service | Gateway roles |
 | --- | --- | --- |
 | `/api/auth/login`, `/api/auth/refresh` | auth | public (refresh needs a valid token) |
 | `/api/auth/**` (users, roles) | auth | ADMIN (`/api/auth/me` any) |
 | `/api/audit/**`, `/api/admin/**` | auth | ADMIN |
+| `/api/admin/system` | answered by api-gateway itself (health of all upstreams) | ADMIN |
 | `/api/collector/**` | collector | OPERATOR, ENGINEER, ADMIN |
 | `/api/processing/**` | processing | OPERATOR, ENGINEER, ADMIN |
 | `/api/tests/**` | test | LAB, ENGINEER, ADMIN |
 | `/api/diagnostics/**`, `/ws/**` | diagnostics | any authenticated role |
 | `/api/ml/**` | ml-twin (prefix `/api` stripped -> `/ml/**`) | ENGINEER, ADMIN |
 | `/api/reports/**`, `/api/work-orders/**` | report | ENGINEER, ADMIN |
-| `/api/emulator/**` | asutp-emulator (prefix `/api/emulator` stripped) | ENGINEER, ADMIN |
+| `/api/emulator/**` | asutp-emulator (prefix `/api/emulator` stripped) | DEMO, ADMIN |
 
 Services additionally check roles with `@PreAuthorize`. WebSocket: the browser connects to
 `ws(s)://<host>/ws?token=<jwt>` (STOMP over plain WebSocket, no SockJS).

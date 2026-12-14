@@ -147,3 +147,25 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     without the port) and the Vite dev server. The acceptance script sends the UI's Origin to cover this.
 49. api-gateway answers 503 `{"error":"SERVICE_UNAVAILABLE"}` when an upstream service cannot be reached
     (connection refused, unknown host, connect timeout) instead of Spring Boot's generic 500.
+
+## Changes after acceptance
+
+50. A fifth role `DEMO` («Демонстрация сценариев») and a fifth demo user `demo` / `demo` are added by
+    `V4__demo_role.sql` (V1-V3 stay unchanged; V3 is already applied on existing databases). Deviation from the
+    spec, which names 4 roles and 4 demo users: starting emulator scenarios is a demonstration function, not
+    a task of the electroshop engineer, so `/api/emulator/**` is allowed to `DEMO` (and `ADMIN`) only.
+    `DEMO` reads `/api/diagnostics/**` and `/ws` (TSN cards, histories, warnings, explanations) like every role,
+    but cannot acknowledge warnings or change rules (`@PreAuthorize` of diagnostics-service) and has no access
+    to the other services. auth-service reads roles from the table, so no code lists the roles.
+51. `GET /api/admin/system` is answered by api-gateway itself (an annotated controller is matched before the
+    gateway routes, so the `/api/admin/**` route to auth-service does not take it). It calls the health
+    endpoints of all 8 upstreams concurrently (`/actuator/health` of the Spring services, `/health` of ml-twin
+    and the emulator) with a 2 s connect/response timeout; UP = any 2xx answer, DOWN otherwise (with `error`).
+52. Generated documents (report PDF/DOCX, protocol PDF) show equipment codes as `ТСН-1`/`ТСН-2`
+    (`common.model.EquipmentNames`), units in Russian (`common.model.Units`), statuses, failure states and
+    validation reasons in words; codes stay unchanged in the database, Kafka and the REST APIs.
+53. `GET /api/collector/failures?equipmentId` returns the failures of the unit's channels and the connection
+    failures without a channel of a connection that serves the unit; failures of other services
+    (storage/other without a channel) are not tied to a unit and appear only without `equipmentId`.
+54. ML history over long ranges is bucketed like the thermal history (<= ~2000 points, at least 1 h): mean of
+    the prediction and the measured oil temperature, the highest `level` within the bucket.

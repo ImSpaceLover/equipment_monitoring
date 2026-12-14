@@ -54,12 +54,13 @@ the compose network; each Spring service serves its OpenAPI description at `/v3/
 | --- | --- | --- |
 | `operator` / `operator` | operational staff | I&C channel status, communication failures, sessions |
 | `lab` / `lab` | test laboratory staff | test schedule, protocol entry, validation remarks, PDF |
-| `engineer` / `engineer` | electroshop engineer | TSN cards, charts, warnings and explanations, reports, work orders, settings, demo scenarios |
-| `admin` / `admin` | administrator | users, audit log, backups (and all other screens) |
+| `engineer` / `engineer` | electroshop engineer | TSN cards, charts, warnings and explanations, reports, work orders, settings |
+| `admin` / `admin` | administrator | users, audit log, backups, system overview (and all other screens) |
+| `demo` / `demo` | демонстрация сценариев | запуск сценариев эмулятора, наблюдение за ТСН |
 
 ## Demo scenarios
 
-Log in as `engineer`, open **Демо-сценарии** and start a scenario for TSN-1 or TSN-2 (or call the emulator REST
+Log in as `demo` (or `admin`), open **Демо-сценарии** and start a scenario for TSN-1 or TSN-2 (or call the emulator REST
 API on port 8090):
 
 | Scenario | What happens |

@@ -229,6 +229,17 @@ class ProtocolFlowIT {
         assertEquals(testDate.plusMonths(12), ((java.sql.Date) row.get("next_date")).toLocalDate());
         assertEquals("planned", row.get("status"));
 
+        // protocol history of one unit
+        JsonNode tsn2 = get(client("engineer", "ENGINEER"), "/api/tests/protocols?equipmentCode=TSN-2");
+        List<Integer> tsn2Ids = new ArrayList<>();
+        tsn2.forEach(n -> {
+            assertEquals("TSN-2", n.get("equipmentCode").asString());
+            tsn2Ids.add(n.get("id").asInt());
+        });
+        assertTrue(tsn2Ids.contains(id));
+        get(lab, "/api/tests/protocols?equipmentCode=TSN-1")
+                .forEach(n -> assertEquals("TSN-1", n.get("equipmentCode").asString()));
+
         JsonNode schedule = get(lab, "/api/tests/schedule?equipmentCode=TSN-2");
         List<String> statuses = new ArrayList<>();
         schedule.forEach(n -> statuses.add(n.get("status").asString()));

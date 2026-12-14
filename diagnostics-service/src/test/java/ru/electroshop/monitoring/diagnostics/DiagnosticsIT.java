@@ -298,6 +298,33 @@ class DiagnosticsIT {
                 """)).isEqualTo(2);
         HttpResponse<String> mlHist = get("/api/diagnostics/ml/TSN-1/history?hours=6", engineer);
         assertThat(mlHist.body()).contains("\"predicted\":80.0").contains("\"level\":2");
+        // a whole year: bucketed (<= ~2000 points), the level of a bucket is the highest one in it
+        HttpResponse<String> mlYear = get("/api/diagnostics/ml/TSN-1/history?from=2026-01-01T00:00:00Z"
+                + "&to=2027-01-01T00:00:00Z", engineer);
+        assertThat(mlYear.statusCode()).isEqualTo(200);
+        JsonNode yearPoints = KafkaJson.MAPPER.readTree(mlYear.body()).get("points");
+        assertThat(yearPoints.size()).isEqualTo(1);
+        assertThat(yearPoints.get(0).get("level").asInt()).isEqualTo(2);
+
+        // data extent (model time) for the full history views; DEMO reads diagnostics but cannot acknowledge
+        String demo = jwt.issue("demo", "DEMO", userId("demo"));
+        HttpResponse<String> extent = get("/api/diagnostics/thermal/TSN-1/extent", demo);
+        assertThat(extent.statusCode()).isEqualTo(200);
+        JsonNode ext = KafkaJson.MAPPER.readTree(extent.body());
+        assertThat(ext.get("equipmentId").asString()).isEqualTo("TSN-1");
+        assertThat(Instant.parse(ext.get("from").asString())).isEqualTo(t0);
+        assertThat(Instant.parse(ext.get("to").asString())).isEqualTo(t0.plusSeconds(300));
+        assertThat(Instant.parse(ext.get("mlFrom").asString())).isEqualTo(t0);
+        assertThat(Instant.parse(ext.get("mlTo").asString())).isEqualTo(t0);
+        JsonNode ext2 = KafkaJson.MAPPER.readTree(get("/api/diagnostics/thermal/TSN-2/extent", demo).body());
+        assertThat(ext2.get("from").isNull()).isTrue();
+        assertThat(ext2.get("mlTo").isNull()).isTrue();
+        assertThat(get("/api/diagnostics/thermal/NOPE/extent", demo).statusCode()).isEqualTo(404);
+        HttpResponse<String> all = get("/api/diagnostics/warnings?status=all&equipmentId=TSN-1"
+                + "&from=2026-01-01T00:00:00Z&to=2027-01-01T00:00:00Z&limit=5000", demo);
+        assertThat(all.statusCode()).isEqualTo(200);
+        assertThat(KafkaJson.MAPPER.readTree(all.body()).size()).isGreaterThanOrEqualTo(2);
+        assertThat(post("/api/diagnostics/warnings/" + warningId + "/ack", demo).statusCode()).isEqualTo(403);
         awaitTrue(() -> wsTelemetry.stream().anyMatch(s -> s.contains("\"type\":\"ml\"")), "STOMP ml");
 
         HttpResponse<String> put = send(HttpRequest.newBuilder(uri("/api/diagnostics/rules/1"))

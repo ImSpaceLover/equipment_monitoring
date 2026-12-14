@@ -208,6 +208,8 @@ class ReportFlowIT {
         send(eng, "PUT", "/api/work-orders/" + wo.get("id").asInt(), Map.of("status", "bogus"), 400);
         assertEquals(1, send(eng, "GET", "/api/work-orders?status=done&equipmentCode=TSN-1", null, 200).size());
         assertEquals(2, send(eng, "GET", "/api/work-orders", null, 200).size());
+        assertEquals(2, send(eng, "GET", "/api/work-orders?equipmentCode=TSN-1", null, 200).size());
+        assertEquals(0, send(eng, "GET", "/api/work-orders?equipmentCode=TSN-2", null, 200).size());
 
         JsonNode approved = send(eng, "POST", "/api/reports/" + id + "/approve", null, 200);
         assertEquals("approved", approved.get("status").asString());

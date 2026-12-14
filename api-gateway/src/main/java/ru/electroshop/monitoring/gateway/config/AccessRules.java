@@ -38,7 +38,7 @@ public final class AccessRules {
             new Rule("/api/ml", Set.of(Roles.ENGINEER)),
             new Rule("/api/reports", Set.of(Roles.ENGINEER)),
             new Rule("/api/work-orders", Set.of(Roles.ENGINEER)),
-            new Rule("/api/emulator", Set.of(Roles.ENGINEER)));
+            new Rule("/api/emulator", Set.of(Roles.DEMO)));
 
     private AccessRules() {
     }

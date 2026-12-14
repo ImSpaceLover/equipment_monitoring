@@ -11,6 +11,9 @@ import org.openpdf.text.pdf.PdfPCell;
 import org.openpdf.text.pdf.PdfPTable;
 import org.openpdf.text.pdf.PdfWriter;
 import org.springframework.stereotype.Component;
+import ru.electroshop.monitoring.common.model.EquipmentNames;
+import ru.electroshop.monitoring.common.model.ReasonCodes;
+import ru.electroshop.monitoring.common.model.Units;
 import ru.electroshop.monitoring.tests.dto.Dtos.ConditionRow;
 import ru.electroshop.monitoring.tests.dto.Dtos.InstrumentDto;
 import ru.electroshop.monitoring.tests.dto.Dtos.Note;
@@ -35,10 +38,18 @@ import java.util.Map;
 public class ProtocolPdfRenderer {
     private static final DateTimeFormatter D = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.of("UTC"));
-    private static final Map<String, String> STATUS = Map.of("draft", "проект", "needs_fix", "требует исправления",
+    private static final Map<String, String> STATUS = Map.of("draft", "черновик", "needs_fix", "требует исправления",
             "approved", "утверждён", "on_signing", "на подписании", "signed", "подписан");
     private static final Map<String, String> VALIDATION = Map.of("pending", "проверка не завершена",
             "ok", "замечаний нет", "remarks", "есть замечания");
+
+    /** Names of table invalid_reason (codes of validation remarks). */
+    private static final Map<String, String> REASON = Map.of(
+            ReasonCodes.TEST_CONDITIONS, "условия испытаний не соответствуют нормам",
+            ReasonCodes.INSTRUMENT_VERIFICATION, "просрочена поверка средства измерений",
+            ReasonCodes.UNIT_RANGE, "значение вне допустимого диапазона единиц измерения",
+            ReasonCodes.RANGE, "выход за допустимый диапазон",
+            ReasonCodes.NO_VALID_DATA, "нет достоверных значений");
 
     private final BaseFont regular;
     private final BaseFont bold;
@@ -82,8 +93,8 @@ public class ProtocolPdfRenderer {
 
         PdfPTable info = new PdfPTable(new float[]{1.3f, 3f});
         info.setWidthPercentage(100);
-        row(info, "Оборудование", p.equipmentCode() + " - " + p.equipmentName(), fb, f);
-        row(info, "Вид испытания", p.testTypeCode() + " - " + p.testTypeName(), fb, f);
+        row(info, "Оборудование", EquipmentNames.display(p.equipmentCode()) + " - " + p.equipmentName(), fb, f);
+        row(info, "Вид испытания", p.testTypeName() != null ? p.testTypeName() : nz(p.testTypeCode()), fb, f);
         row(info, "Лаборатория", "electrical".equals(p.laboratory()) ? "электротехническая" : "химическая", fb, f);
         row(info, "Нормативный документ", nz(p.regulationCode()) + (p.regulationTitle() == null ? "" : " «" + p.regulationTitle() + "»")
                 + (p.clause() == null ? "" : ", п. " + p.clause()), fb, f);
@@ -97,7 +108,7 @@ public class ProtocolPdfRenderer {
                     + (p.sample().takenBy() == null ? "" : ", " + name(p.sample().takenBy())), fb, f);
         }
         if (p.previousId() != null) {
-            row(info, "Предыдущая редакция", "id " + p.previousId(), fb, f);
+            row(info, "Предыдущая редакция", "редакция " + Math.max(1, p.revision() - 1) + " (запись № " + p.previousId() + ")", fb, f);
         }
         doc.add(info);
 
@@ -113,7 +124,7 @@ public class ProtocolPdfRenderer {
             for (ConditionRow r : conds) {
                 cell(c, r.name(), f);
                 cell(c, ProtocolService.fmt(r.value()), f);
-                cell(c, nz(r.unit()), f);
+                cell(c, nz(Units.display(r.unit())), f);
                 cell(c, range(r.min(), r.max()), f);
                 cell(c, r.ok() == null ? "-" : r.ok() ? "да" : "НЕТ", f);
             }
@@ -126,7 +137,7 @@ public class ProtocolPdfRenderer {
         for (ResultRow r : p.results()) {
             cell(rt, r.name(), f);
             cell(rt, ProtocolService.fmt(r.value()), f);
-            cell(rt, nz(r.unit()), f);
+            cell(rt, nz(Units.display(r.unit())), f);
             cell(rt, range(r.normMin(), r.normMax()), f);
             cell(rt, r.inNorm() == null ? "-" : r.inNorm() ? "да" : "НЕТ", f);
             cell(rt, "valid".equals(r.validity()) ? "достоверно" : "недостоверно: " + nz(r.reasonName()), f);
@@ -138,7 +149,8 @@ public class ProtocolPdfRenderer {
             doc.add(new Paragraph("pending".equals(p.validationState()) ? "проверка ещё не завершена" : "нет", f));
         } else {
             for (Remark r : p.remarks()) {
-                doc.add(new Paragraph("• " + nz(r.message()) + " [" + nz(r.reasonCode()) + "]", f));
+                doc.add(new Paragraph("• " + nz(r.message()) + (r.reasonCode() == null ? ""
+                        : " (" + REASON.getOrDefault(r.reasonCode(), "замечание проверки") + ")"), f));
             }
         }
         if (!p.notes().isEmpty()) {

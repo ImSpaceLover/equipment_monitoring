@@ -51,7 +51,7 @@ public final class RecommendationRules {
         }
         if (!overdue.isEmpty()) {
             Set<String> names = new LinkedHashSet<>();
-            overdue.forEach(s -> names.add(s.testTypeName() + " (срок " + s.nextDate() + ")"));
+            overdue.forEach(s -> names.add(s.testTypeName() + " (срок " + ReportLayout.d(s.nextDate()) + ")"));
             out.add(new Recommendation(equipmentCode, "OVERDUE_TESTS",
                     "Провести просроченные испытания: " + String.join("; ", names), "срок испытаний истёк"));
         }

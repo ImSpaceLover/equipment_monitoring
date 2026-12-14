@@ -115,6 +115,9 @@ class GatewayFilterTest {
         get("/api/audit", "ENGINEER").expectStatus().isForbidden();
         get("/api/admin/backups", "OPERATOR").expectStatus().isForbidden();
         get("/api/emulator/scenarios", "LAB").expectStatus().isForbidden();
+        get("/api/emulator/scenarios", "ENGINEER").expectStatus().isForbidden();
+        get("/api/collector/connections", "DEMO").expectStatus().isForbidden();
+        get("/api/reports", "DEMO").expectStatus().isForbidden();
     }
 
     @Test
@@ -125,6 +128,8 @@ class GatewayFilterTest {
                 .contains("path=/api/collector/connections?x=1", "login=operator", "role=OPERATOR", "auth=Bearer ");
         get("/api/tests/schedule", "LAB").expectStatus().isOk();
         get("/api/diagnostics/equipment", "LAB").expectStatus().isOk();
+        get("/api/diagnostics/warnings", "DEMO").expectStatus().isOk();
+        get("/api/emulator/state", "DEMO").expectStatus().isOk();
         get("/api/auth/me", "LAB").expectStatus().isOk();
         get("/api/work-orders", "ENGINEER").expectStatus().isOk();
         get("/api/auth/users", "ADMIN").expectStatus().isOk();
@@ -164,10 +169,35 @@ class GatewayFilterTest {
     void prefixesAreRewrittenForMlAndEmulator() {
         get("/api/ml/train", "ENGINEER").expectStatus().isOk().expectBody(String.class)
                 .value(b -> org.assertj.core.api.Assertions.assertThat(b).contains("path=/ml/train\n"));
-        get("/api/emulator/scenarios/comm_loss", "ENGINEER").expectStatus().isOk().expectBody(String.class)
+        get("/api/emulator/scenarios/comm_loss", "DEMO").expectStatus().isOk().expectBody(String.class)
                 .value(b -> org.assertj.core.api.Assertions.assertThat(b).contains("path=/scenarios/comm_loss\n"));
         get("/api/reports/5", "ENGINEER").expectStatus().isOk().expectBody(String.class)
                 .value(b -> org.assertj.core.api.Assertions.assertThat(b).contains("path=/api/reports/5\n"));
+    }
+
+    @Test
+    void systemOverviewIsAnsweredByTheGatewayForAdminOnly() {
+        // the stub answers 200 on every path, so all 8 upstreams are UP; the body is JSON, not the stub echo
+        get("/api/admin/system", "ADMIN").expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(8)
+                .jsonPath("$[0].service").isEqualTo("auth-service")
+                .jsonPath("$[0].title").isEqualTo("Аутентификация и администрирование")
+                .jsonPath("$[0].status").isEqualTo("UP")
+                .jsonPath("$[0].url").value(u -> org.assertj.core.api.Assertions.assertThat((String) u)
+                        .endsWith("/actuator/health"))
+                .jsonPath("$[0].responseMs").exists()
+                .jsonPath("$[6].service").isEqualTo("ml-twin")
+                .jsonPath("$[6].url").value(u -> org.assertj.core.api.Assertions.assertThat((String) u)
+                        .endsWith("/health"))
+                .jsonPath("$[7].service").isEqualTo("asutp-emulator")
+                .jsonPath("$[?(@.status != 'UP')]").isEmpty();
+        get("/api/admin/system", "ENGINEER").expectStatus().isForbidden();
+        get("/api/admin/system", "DEMO").expectStatus().isForbidden();
+        get("/api/admin/system", null).expectStatus().isUnauthorized();
+        // other /api/admin paths still go to auth-service
+        get("/api/admin/backups", "ADMIN").expectStatus().isOk().expectBody(String.class)
+                .value(b -> org.assertj.core.api.Assertions.assertThat(b).contains("path=/api/admin/backups"));
     }
 
     @Test
