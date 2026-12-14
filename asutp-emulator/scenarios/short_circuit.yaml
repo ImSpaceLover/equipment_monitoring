@@ -1,0 +1,7 @@
+name: short_circuit
+description: "Сквозное КЗ: событие в Event с током 10*I_rated длительностью 0.3 с"
+type: short_circuit
+duration: 0            # one-shot event
+parameters:
+  current_multiple: 10
+  duration_s: 0.3

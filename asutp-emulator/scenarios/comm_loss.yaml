@@ -1,0 +1,6 @@
+name: comm_loss
+description: "Потеря связи: сервер перестаёт обновлять все значения выбранного ТСН (без tsn - обоих); 2 мин реального времени или до остановки"
+type: comm_loss
+duration: null         # not limited in model time
+duration_wall_s: 120   # auto-stop after 120 wall seconds
+parameters: {}

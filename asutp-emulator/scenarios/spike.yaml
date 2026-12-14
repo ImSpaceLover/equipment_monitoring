@@ -1,0 +1,7 @@
+name: spike
+description: "Одиночный выброс TopOil +40 degC (одно значение), затем нормальные значения"
+type: spike
+duration: 0            # one-shot: applied to the next written sample, then stops
+parameters:
+  variable: TopOil
+  delta: 40.0

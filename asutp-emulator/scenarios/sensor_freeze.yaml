@@ -1,0 +1,6 @@
+name: sensor_freeze
+description: "Залипание датчика: TopOil перестаёт меняться, метки времени идут, статус Good (2 ч модели)"
+type: sensor_freeze
+duration: 2            # model hours
+parameters:
+  variable: TopOil

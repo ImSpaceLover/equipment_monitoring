@@ -73,3 +73,17 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
 25. Backups: auth-service writes a request file into the `backups` volume; a sidecar container
     `backup-agent` (TimescaleDB image, same `pg_dump` version as the server) performs `pg_dump` (spec 5.8 allows
     a separate container or sidecar).
+
+## asutp-emulator
+
+26. Model ticks happen at scheduled wall seconds, so source timestamps are whole multiples of TIME_SCALE
+    seconds (whole model minutes in demo); a lagging loop catches up. The model clock starts at MODEL_START
+    when the OPC UA server is up. RNG seeds: TSN-1 = 101, TSN-2 = 202.
+27. Scenario YAML fields: `name`, `description`, `type`, `duration` (model hours; null = until stopped;
+    0 = one-shot), optional `duration_wall_s`, `parameters`. Starting an active scenario restarts its timer.
+28. overload: K = 1.3 for 3 model h; fan_failure: 12 model h or until stopped; sensor_freeze: 2 model h,
+    freezes the last published TopOil; spike and short_circuit are one-shot on the next written sample.
+29. comm_loss stops writing all variables of the selected TSN (both when `tsn` is omitted) for 120 wall
+    seconds or until stopped; the physics keeps running. One-shot effects started during it wait for its end.
+30. Published values are rounded (I_HV 0.01 A, U_LV 0.001 kV, temperatures 0.01 degC). No scenario writes a
+    Bad StatusCode (none requires it); the OPC status check in processing is covered by unit tests.

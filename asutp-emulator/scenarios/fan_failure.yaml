@@ -1,0 +1,5 @@
+name: fan_failure
+description: "Отказ дутья: FansOn = true, но охлаждение как у ONAN (до остановки, не более 12 ч модели)"
+type: fan_failure
+duration: 12           # model hours
+parameters: {}

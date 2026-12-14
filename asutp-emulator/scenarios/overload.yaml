@@ -1,0 +1,6 @@
+name: overload
+description: "Перегрузка: коэффициент нагрузки K = 1.3 в течение 3 ч модельного времени"
+type: overload
+duration: 3            # model hours
+parameters:
+  load_factor: 1.3
