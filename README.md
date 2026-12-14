@@ -9,6 +9,13 @@ protocols, daily condition reports and work orders. The full task is in [docs/sp
 
 Requirements: Docker with Compose v2, ~8 GB RAM for Docker, internet access for the first build.
 
+**Windows:** install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with the
+WSL 2 backend, start it, wait until it says "Engine running", then open a **new** terminal (PowerShell or Git Bash)
+so that `docker` is on the `PATH`; `docker version` must show both Client and Server. Give WSL 2 at least 8 GB
+(Docker Desktop → Settings → Resources, or `memory=8GB` under `[wsl2]` in `%UserProfile%\.wslconfig`).
+The repository forces LF line endings (`.gitattributes`); if you cloned it before that file existed, re-checkout
+once: `git rm -rq --cached . && git reset --hard`.
+
 ```bash
 cd deploy
 docker compose up --build

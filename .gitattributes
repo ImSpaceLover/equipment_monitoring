@@ -1,0 +1,13 @@
+# Keep Unix line endings on every platform: shell scripts, SQL and configs are run inside Linux containers,
+# and Git for Windows would otherwise check them out with CRLF (core.autocrlf=true).
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.ttf binary
+*.pdf binary
+*.docx binary
+*.jar binary
+*.pkl binary
+*.joblib binary

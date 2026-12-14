@@ -10,8 +10,17 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 venv="$here/acceptance/.venv"
-if [ ! -x "$venv/bin/python" ]; then
-  python3 -m venv "$venv"
-  "$venv/bin/pip" install -q -r "$here/acceptance/requirements.txt"
+# Linux/macOS: .venv/bin/python; Windows (Git Bash): .venv/Scripts/python.exe
+vpy() { if [ -x "$venv/bin/python" ]; then echo "$venv/bin/python"; else echo "$venv/Scripts/python.exe"; fi; }
+if [ ! -x "$venv/bin/python" ] && [ ! -x "$venv/Scripts/python.exe" ]; then
+  py=""
+  for c in python3 python py; do
+    if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+      py="$c"; break
+    fi
+  done
+  [ -n "$py" ] || { echo "Python >= 3.10 not found (tried python3, python, py)" >&2; exit 1; }
+  "$py" -m venv "$venv"
+  "$(vpy)" -m pip install -q -r "$here/acceptance/requirements.txt"
 fi
-exec "$venv/bin/python" "$here/acceptance/acceptance.py" "$@"
+exec "$(vpy)" "$here/acceptance/acceptance.py" "$@"
