@@ -45,8 +45,8 @@ Known limitations (honest reading of the numbers below):
 <!-- BEGIN TSN-1 -->
 ## TSN-1
 
-* model version: `v20261218175001` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-1\v20261218175001.joblib`
-* trained: 2026-12-18 17:50:01 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
+* model version: `v20261218204156` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-1\v20261218204156.joblib`
+* trained: 2026-12-18 20:41:58 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
 * periods: train 2025-01-01T04:00:00+00:00 .. 2025-09-13T12:00:00+00:00 (6129 h), validation 2025-09-13T13:00:00+00:00 .. 2025-11-07T06:00:00+00:00 (1314 h), test 2025-11-07T07:00:00+00:00 .. 2025-12-31T23:00:00+00:00 (1313 h)
 * FIT = 0.127 degC, sigma = std(E) = 0.039 degC (validation); level thresholds (hours of |E| > FIT among the last 6): L1 >= 1, L2 >= 2, L3 >= 4, L4 >= 6, L4 also if |E| > 2 FIT
 
@@ -88,8 +88,8 @@ Calibrated threshold: GPD peaks over threshold for a target of 0.5 false alarms 
 <!-- BEGIN TSN-2 -->
 ## TSN-2
 
-* model version: `v20261218175015` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-2\v20261218175015.joblib`
-* trained: 2026-12-18 17:50:15 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
+* model version: `v20261218204215` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-2\v20261218204215.joblib`
+* trained: 2026-12-18 20:42:16 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
 * periods: train 2025-01-01T04:00:00+00:00 .. 2025-09-13T12:00:00+00:00 (6129 h), validation 2025-09-13T13:00:00+00:00 .. 2025-11-07T06:00:00+00:00 (1314 h), test 2025-11-07T07:00:00+00:00 .. 2025-12-31T23:00:00+00:00 (1313 h)
 * FIT = 0.129 degC, sigma = std(E) = 0.040 degC (validation); level thresholds (hours of |E| > FIT among the last 6): L1 >= 1, L2 >= 2, L3 >= 4, L4 >= 6, L4 also if |E| > 2 FIT
 
