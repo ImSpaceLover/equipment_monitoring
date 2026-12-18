@@ -20,6 +20,8 @@ import {
   eqLabel,
   fitModeLabel,
   FIT_MODES,
+  loadActionLabel,
+  loadReasonLabel,
   modelVersionLabel,
   paramName,
   paramUnit,
@@ -490,6 +492,16 @@ function MlTab() {
                       : undefined;
                   const cell = <span>{fmtNum(r.fitThreshold ?? r.fit, 2)} ({fitModeLabel(mode)})</span>;
                   return tip ? <Tooltip title={tip}>{cell}</Tooltip> : cell;
+                },
+              },
+              {
+                title: 'При запуске',
+                render: (_, r) => {
+                  if (!r.loadAction) return '—';
+                  const action = loadActionLabel(r.loadAction);
+                  const reason = r.loadReason ? loadReasonLabel(r.loadReason) : undefined;
+                  const cell = <span>{action}</span>;
+                  return reason ? <Tooltip title={reason}>{cell}</Tooltip> : cell;
                 },
               },
               {

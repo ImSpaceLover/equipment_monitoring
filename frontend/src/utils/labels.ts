@@ -294,6 +294,27 @@ export const FIT_MODES: Record<string, string> = {
 export const fitModeLabel = (v: unknown) =>
   (v ? FIT_MODES[String(v)] ?? humanize(String(v)) : '—');
 
+/** Как модель получилась при запуске ml-twin (model_status.action): загружена из файла или переобучена. */
+export const LOAD_ACTIONS: Record<string, string> = {
+  loaded: 'загружена',
+  trained: 'переобучена',
+};
+export const loadActionLabel = (v: unknown) =>
+  (v ? LOAD_ACTIONS[String(v)] ?? humanize(String(v)) : '—');
+
+/** Причина загрузки/переобучения модели при запуске (ml-twin model_status.reason, фиксированные коды). */
+export const LOAD_REASONS: Record<string, string> = {
+  active_model_loaded: 'загружена сохранённая модель',
+  no_active_model: 'нет сохранённой модели — переобучена автоматически',
+  file_missing: 'файл модели не найден — переобучена автоматически',
+  file_unreadable: 'файл модели не читается — переобучена автоматически',
+  feature_set_changed: 'изменился набор входных данных модели — переобучена автоматически',
+  no_database_latest_file: 'нет файла сохранённой модели — переобучена автоматически',
+  manual_retrain: 'переобучена вручную',
+};
+export const loadReasonLabel = (v: unknown) =>
+  (v ? LOAD_REASONS[String(v)] ?? humanize(String(v)) : '—');
+
 /** Last resort for unknown codes: SOME_CODE -> "Some code" (never empty, never the table name). */
 export function humanize(s: string): string {
   if (!s) return '—';

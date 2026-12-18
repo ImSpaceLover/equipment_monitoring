@@ -45,6 +45,9 @@ class Service:
         self.registry = ModelRegistry()
         self.ready = False
         self.startup_error: str | None = None
+        # per-TSN record of how the active model came to be: {"action": "loaded"|"trained", "reason": code,
+        # "version": ..., "at": iso}; exposed in /health (modelStatus) and GET /ml/model (plan step 5)
+        self.model_status: dict[str, dict[str, Any]] = {}
         self.jobs: dict[str, dict[str, Any]] = {}
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="train")
         self._rated: dict[str, float] = {}
@@ -81,6 +84,35 @@ class Service:
             return self.db.tsn_codes()
         return config.default_tsns()
 
+    def _model_decision(self, tsn: str, m: dict[str, Any] | None) -> tuple[str, str, str | None]:
+        """Decide how the model of one TSN is obtained at start-up. Returns ``(action, reason, version)`` where
+        action is ``"loaded"`` (the registry already holds a usable bundle) or ``"trained"``; ``reason`` is a fixed
+        English code (plan step 5): active_model_loaded, no_active_model, file_missing, file_unreadable,
+        feature_set_changed, no_database_latest_file. Logs the decision with its reason code."""
+        if self.db is None:
+            b = self.registry.get(tsn)
+            if b is not None:
+                return "loaded", "active_model_loaded", b.get("version")
+            log.info("%s: no saved model file -> automatic training on synthetic data (no_database_latest_file)", tsn)
+            return "trained", "no_database_latest_file", None
+        if m is None:
+            log.info("%s: no usable active model -> automatic training on synthetic data (no_active_model)", tsn)
+            return "trained", "no_active_model", None
+        file_path = m.get("file_path")
+        if not file_path or not Path(file_path).is_file():
+            log.info("%s: active model %s file missing -> automatic training (file_missing)", tsn, m.get("version"))
+            return "trained", "file_missing", m.get("version")
+        try:
+            bundle = self.registry.load_file(tsn, file_path)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s: cannot load %s (%s), retraining (file_unreadable)", tsn, file_path, e)
+            return "trained", "file_unreadable", m.get("version")
+        if list(bundle.get("features") or []) == list(FEATURES):
+            log.info("%s: active model %s loaded (active_model_loaded)", tsn, m["version"])
+            return "loaded", "active_model_loaded", m.get("version")
+        log.info("%s: active model %s uses an older feature set, retraining (feature_set_changed)", tsn, m["version"])
+        return "trained", "feature_set_changed", m.get("version")
+
     def ensure_models(self) -> None:
         """Load the active model of every TSN; train on synthetic data where none is usable."""
         while True:
@@ -95,31 +127,26 @@ class Service:
         if self.db is None:
             self.registry.load_latest_files(config.models_dir())
         for tsn in tsns:
-            m = active.get(tsn)
-            if m and m.get("file_path") and Path(m["file_path"]).is_file():
-                try:
-                    bundle = self.registry.load_file(tsn, m["file_path"])
-                    if list(bundle.get("features") or []) == list(FEATURES):
-                        log.info("%s: active model %s loaded", tsn, m["version"])
-                        continue
-                    log.info("%s: active model %s uses an older feature set, retraining", tsn, m["version"])
-                except Exception as e:  # noqa: BLE001
-                    log.warning("%s: cannot load %s (%s), retraining", tsn, m["file_path"], e)
-            elif self.db is None and self.registry.get(tsn) is not None:
+            action, reason, version = self._model_decision(tsn, active.get(tsn))
+            if action == "loaded":
+                self.model_status[tsn] = {"action": "loaded", "reason": reason, "version": version, "at": _now()}
                 continue
-            else:
-                log.info("%s: no usable active model -> automatic training on synthetic data", tsn)
-            self._train_and_activate(tsn, "synthetic", config.DEFAULT_DAYS, config.DEFAULT_SEED, None, None)
+            # _train_and_activate records the trained status with this reason
+            self._train_and_activate(tsn, "synthetic", config.DEFAULT_DAYS, config.DEFAULT_SEED, None, None,
+                                     reason=reason)
         self.ready = True
         self.startup_error = None
         log.info("models ready: %s", {k: v["version"] for k, v in self.registry.all().items()})
 
     def _train_and_activate(self, tsn, source, days, seed, t_from, t_to, progress=None,
-                            fit_mode: str | None = None) -> dict[str, Any]:
+                            fit_mode: str | None = None, reason: str | None = None) -> dict[str, Any]:
         from .train import public_metrics, run_training
         res = run_training(tsn, source, days, seed, t_from, t_to, db=self.db, progress=progress,
                            fit_mode=fit_mode)
         self.registry.load_file(tsn, res["file_path"])
+        # a retrain triggered by POST /ml/train has no decision reason -> manual_retrain (plan step 5)
+        self.model_status[tsn] = {"action": "trained", "reason": reason or "manual_retrain",
+                                  "version": res.get("version"), "at": _now()}
         out = public_metrics(res)
         out["ml_model_id"] = res.get("ml_model_id")
         out["duration_s"] = res.get("duration_s")
@@ -217,6 +244,7 @@ def create_app(service: Service | None = None, start_background: bool = True) ->
         s = svc()
         body = {"status": "UP" if s.ready else "STARTING",
                 "models": {k: v["version"] for k, v in s.registry.all().items()},
+                "modelStatus": s.model_status,
                 "kafka": None if s.worker is None else s.worker.connected,
                 "residualsPublished": s.processor.published}
         if s.startup_error:
@@ -251,6 +279,7 @@ def create_app(service: Service | None = None, start_background: bool = True) ->
             r = rows.get(tsn, {})
             m = b.get("metrics", {})
             by_mode = m.get("detection_by_mode") or b.get("detection_by_mode") or {}
+            st = s.model_status.get(tsn) or {}
             out.append({
                 "equipmentId": tsn, "id": r.get("id"), "version": r.get("version") or b.get("version"),
                 "isActive": True, "method": "ML_TOPOIL", "modelName": b.get("model_name"),
@@ -271,6 +300,7 @@ def create_app(service: Service | None = None, start_background: bool = True) ->
                 "detectionByMode": {
                     mode: {k: (d or {}).get(k) for k in ("recall", "delay_mean_h", "false_alarms_per_month")}
                     for mode, d in by_mode.items()} or None,
+                "loadAction": st.get("action"), "loadReason": st.get("reason"), "loadedAt": st.get("at"),
             })
         return out
 

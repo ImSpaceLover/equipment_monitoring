@@ -104,8 +104,9 @@ WebSocket: STOMP over WebSocket `ws://localhost:8080/ws?token=<JWT>` (no SockJS)
 | --- | --- | --- |
 | `POST /api/ml/train` `{tsn?, source: synthetic\|measurements, from, to, days, seed, fitMode?: spec\|calibrated}` | ENGINEER | background training, 202 `{jobId}`; measurements need >= 30 days; `fitMode` = threshold mode of the trained model (default: the server's `ML_FIT_MODE`, i.e. `spec`), anything else -> 422 |
 | `GET /api/ml/train/{jobId}` | ENGINEER | job status and metrics |
-| `GET /api/ml/model` | ENGINEER | active models per TSN; adds `fitMode` (`spec`/`calibrated`), `fitSpec` (the spec-formula threshold, stored for calibrated models too), `fitCalibrated` and `detectionByMode` (`{spec, calibrated}` each with `recall`, `delay_mean_h`, `false_alarms_per_month`) |
+| `GET /api/ml/model` | ENGINEER | active models per TSN; adds `fitMode` (`spec`/`calibrated`), `fitSpec` (the spec-formula threshold, stored for calibrated models too), `fitCalibrated` and `detectionByMode` (`{spec, calibrated}` each with `recall`, `delay_mean_h`, `false_alarms_per_month`); per item also `loadAction` (`loaded`/`trained`), `loadReason` (fixed code, see below) and `loadedAt` — how the active model came to be at start-up |
 | `GET /api/ml/report`, `GET /api/ml/report/img/{name}` | ENGINEER | quality report (markdown, metrics, PNG plots) |
+| `GET /health` | none | `{"status": "UP"\|"STARTING", "models": {tsn: version}, "modelStatus": {tsn: {action, reason, version, at}}, "kafka", "residualsPublished"}`; 200 once every TSN has an active model, else 503. `modelStatus[tsn].reason` is one of `active_model_loaded`, `no_active_model`, `file_missing`, `file_unreadable`, `feature_set_changed`, `no_database_latest_file`, `manual_retrain` |
 
 ## test-service
 
