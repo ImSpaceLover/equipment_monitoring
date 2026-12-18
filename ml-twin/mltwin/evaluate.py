@@ -22,6 +22,7 @@ import numpy as np
 from scipy.stats import chi2
 
 from . import config, synth, train
+from .features import FEATURES
 from .levels import DEFAULT_THRESHOLDS
 
 log = logging.getLogger(__name__)
@@ -37,12 +38,13 @@ def poisson_ci(n: int, months: float) -> tuple[float, float]:
     return lo, hi
 
 
-def evaluate_one(tsn: str, seed: int, days: int) -> dict[str, Any]:
-    """Train and evaluate one (tsn, seed); no files, no DB (fit_and_evaluate only computes)."""
+def evaluate_one(tsn: str, seed: int, days: int, features: list[str] | None = None) -> dict[str, Any]:
+    """Train and evaluate one (tsn, seed); no files, no DB (fit_and_evaluate only computes).
+    ``features``: feature columns to train on (default FEATURES) — the ablation of the false-alarm plan."""
     hourly = synth.generate(tsn, days, seed)
     anomalies, _ = synth.generate_anomalies(tsn, days, seed)
     src = {"source": "synthetic", "days": days, "seed": seed, "start": synth.START.isoformat()}
-    res = train.fit_and_evaluate(tsn, hourly, anomalies, dict(DEFAULT_THRESHOLDS), src)
+    res = train.fit_and_evaluate(tsn, hourly, anomalies, dict(DEFAULT_THRESHOLDS), src, features=features)
     det = res["detection"] or {}
     fa = int(det.get("false_alarms") or 0)
     clean = int(det.get("clean_hours") or 0)
@@ -55,6 +57,7 @@ def evaluate_one(tsn: str, seed: int, days: int) -> dict[str, Any]:
         "detected_episodes": int(det.get("detected_episodes") or 0),
         "delay_mean_h": det.get("delay_mean_h"),
         "mae": float(res["test"]["mae"]),
+        "mae_val": float(res["scores"][res["model_name"]]["val"]["mae"]),
         "fit": float(res["fit"]),
         "rate_per_month": (fa / (clean / 720.0)) if clean else None,
     }
@@ -68,6 +71,7 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     detected = sum(r["detected_episodes"] for r in rows)
     delays = [r["delay_mean_h"] for r in rows if r["delay_mean_h"] is not None]
     maes = [r["mae"] for r in rows]
+    mae_vals = [r["mae_val"] for r in rows if r.get("mae_val") is not None]
     fits = [r["fit"] for r in rows]
     rates = [r["rate_per_month"] for r in rows if r["rate_per_month"] is not None]
     return {
@@ -83,20 +87,22 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "delay_mean_h": float(np.mean(delays)) if delays else None,
         "mae_mean": float(np.mean(maes)) if maes else None,
         "mae_max": float(np.max(maes)) if maes else None,
+        "mae_val_mean": float(np.mean(mae_vals)) if mae_vals else None,
         "fit_mean": float(np.mean(fits)) if fits else None,
         "seeds_le_1": sum(1 for v in rates if v <= 1.0),
     }
 
 
-def _run_pair(pair: tuple[str, int, int]) -> dict[str, Any]:
-    tsn, seed, days = pair
-    return evaluate_one(tsn, seed, days)
+def _run_pair(pair: tuple[str, int, int, list[str] | None]) -> dict[str, Any]:
+    tsn, seed, days, features = pair
+    return evaluate_one(tsn, seed, days, features=features)
 
 
-def evaluate(tsns: Iterable[str], seeds: Iterable[int], days: int = 365, jobs: int = 1) -> dict[str, Any]:
+def evaluate(tsns: Iterable[str], seeds: Iterable[int], days: int = 365, jobs: int = 1,
+             features: list[str] | None = None) -> dict[str, Any]:
     """Evaluate every (tsn, seed); per-seed rows plus pooled aggregates per TSN and overall."""
     tsns, seeds = list(tsns), list(seeds)
-    pairs = [(t, s, days) for t in tsns for s in seeds]
+    pairs = [(t, s, days, features) for t in tsns for s in seeds]
     if jobs > 1 and len(pairs) > 1:
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max_workers=jobs) as ex:
@@ -108,6 +114,7 @@ def evaluate(tsns: Iterable[str], seeds: Iterable[int], days: int = 365, jobs: i
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "days": days,
         "seeds": seeds,
+        "features": list(features) if features else list(FEATURES),
         "rows": rows,
         "by_tsn": by_tsn,
         "overall": _aggregate(rows),

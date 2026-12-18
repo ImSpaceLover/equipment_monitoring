@@ -198,3 +198,25 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     linear Ridge correction extrapolated to about -0.1 degC at K = 1.3. Models of the 15-feature generation are
     retrained at start-up. Result (synthetic, seed 42): test MAE 0.06 -> 0.03 degC, recall 100 %, false alarms
     2.3 -> 1.4 per month (TSN-1), overload-related 15 -> 3 per year.
+    False-alarm plan, step 2: four candidate features were implemented in `build_features` for both paths
+    (`dK_1h` = K_mean - K_mean_lag1, `dtheta_a_1h` = theta_a - theta_a_lag1, `K_sq_mean` = mean of K^2 per
+    hour, `theta_o_phys_end` = the state at the last minute of the hour) and ablated with the multi-seed
+    harness (2 TSN x seeds 42-51 x 365 days, pooled over 20 runs; acceptance: pooled rate decreases,
+    validation MAE not +5 % worse):
+
+    | feature set | pooled rate /month | val MAE, degC | decision |
+    | --- | --- | --- | --- |
+    | 16 features (current) | 1.145 | 0.03176 | — |
+    | + `dK_1h` | 1.145 | 0.03176 | rejected: no change (a linear combination of K_mean, K_mean_lag1) |
+    | + `dtheta_a_1h` | 1.145 | 0.03176 | rejected: no change (a linear combination of theta_a, theta_a_lag1) |
+    | + `K_sq_mean` | 1.155 | 0.03177 | rejected: rate +0.9 % |
+    | + `theta_o_phys_end` | 1.255 | 0.03177 | rejected: rate +9.6 % |
+    | all four together | 1.260 | 0.03178 | rejected: rate +10.1 % |
+
+    None decreased the pooled rate, so all were removed and the feature list stays at the 16 columns above.
+    Reason (plan section 0.3): after `theta_o_phys` the residual is almost only the N(0, 0.3) sensor noise —
+    overload-related false alarms are already ~1 per year — and no input can average the noise away; the last
+    three candidates only gave the correction more freedom to fit it. The target of <= 1 false alarm per month
+    is therefore still not met (1.145 overall, 90 % CI 1.02-1.28); the threshold mode (step 3 of the plan) is
+    the remaining lever. The feature-subset parameter of `train.fit_and_evaluate` / `evaluate.evaluate` (the
+    ablation harness) is kept for future feature work.

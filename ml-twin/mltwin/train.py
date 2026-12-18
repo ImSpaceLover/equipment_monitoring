@@ -56,9 +56,10 @@ def _gbm():
                                                                      random_state=0)
 
 
-def candidates() -> dict[str, HybridTopOilModel]:
+def candidates(features: list[str] | None = None) -> dict[str, HybridTopOilModel]:
     gname, gbm = _gbm()
-    return {"Ridge": HybridTopOilModel(Ridge(alpha=1.0)), gname: HybridTopOilModel(gbm)}
+    feats = list(features) if features else None  # None: the model default, FEATURES
+    return {"Ridge": HybridTopOilModel(Ridge(alpha=1.0), feats), gname: HybridTopOilModel(gbm, feats)}
 
 
 def _metrics(y, p) -> dict[str, float]:
@@ -90,7 +91,7 @@ def evaluate_detection(model, anomalies: pd.DataFrame, fit: float,
                        thresholds: dict[int, float]) -> tuple[dict[str, Any], pd.DataFrame]:
     """Recall / delay on fan_failure episodes, false alarms per 30 days outside fan_failure episodes."""
     aa = anomalies[complete_mask(anomalies) & anomalies[TARGET].notna()].copy()
-    aa["predicted"] = model.predict(aa[FEATURES])
+    aa["predicted"] = model.predict(aa[model.features])
     aa["E"] = aa[TARGET] - aa["predicted"]
     aa["absE"] = aa["E"].abs()
     aa["level"] = level_series(aa["absE"].to_numpy(), fit, thresholds)
@@ -152,26 +153,30 @@ def new_version() -> str:
 
 
 def fit_and_evaluate(tsn: str, hourly: pd.DataFrame, anomalies: pd.DataFrame | None,
-                     thresholds: dict[int, float], source: dict[str, Any]) -> dict[str, Any]:
+                     thresholds: dict[int, float], source: dict[str, Any],
+                     features: list[str] | None = None) -> dict[str, Any]:
+    """Fit and evaluate one model. ``features``: the feature columns to use (default FEATURES);
+    the ablation of the false-alarm plan trains subsets of build_features' output."""
+    feats = list(features) if features else list(FEATURES)
     data = hourly[complete_mask(hourly) & hourly[TARGET].notna()]
     if len(data) < 24 * 7:
         raise ValueError(f"not enough hourly rows for training: {len(data)}")
     train, val, test = time_split(data)
     scores, fitted = {}, {}
-    for name, model in candidates().items():
+    for name, model in candidates(feats).items():
         t0 = time.time()
-        model.fit(train[FEATURES], train[TARGET])
-        scores[name] = {"val": _metrics(val[TARGET], model.predict(val[FEATURES])),
-                        "test": _metrics(test[TARGET], model.predict(test[FEATURES])),
+        model.fit(train[feats], train[TARGET])
+        scores[name] = {"val": _metrics(val[TARGET], model.predict(val[feats])),
+                        "test": _metrics(test[TARGET], model.predict(test[feats])),
                         "fit_seconds": round(time.time() - t0, 2)}
         fitted[name] = model
     best = min(scores, key=lambda k: scores[k]["val"]["mae"])
     model = fitted[best]
-    e_val = val[TARGET].to_numpy() - model.predict(val[FEATURES])
+    e_val = val[TARGET].to_numpy() - model.predict(val[feats])
     abs_val = np.abs(e_val)
     fit = float(abs_val.mean() + 4 * abs_val.std())
     sigma = float(e_val.std())
-    p_test = model.predict(test[FEATURES])
+    p_test = model.predict(test[feats])
     iec = None
     if "theta_o_iec" in test.columns and test["theta_o_iec"].notna().all():
         iec = _metrics(test[TARGET], test["theta_o_iec"])
@@ -179,6 +184,7 @@ def fit_and_evaluate(tsn: str, hourly: pd.DataFrame, anomalies: pd.DataFrame | N
                             if anomalies is not None else (None, None))
     return {
         "tsn": tsn, "model_name": best, "model": model, "fit": fit, "sigma": sigma,
+        "features": feats,
         "scores": scores, "test": scores[best]["test"], "iec_test": iec, "detection": detection,
         "rows": {"train": len(train), "val": len(val), "test": len(test)},
         "periods": {k: [d.index[0].isoformat(), d.index[-1].isoformat()]
@@ -200,7 +206,7 @@ def save_bundle(res: dict[str, Any], models_dir: Path) -> tuple[str, Path]:
     path = d / f"{version}.joblib"
     bundle = {
         "tsn": res["tsn"], "version": version, "model": res["model"], "model_name": res["model_name"],
-        "features": list(FEATURES), "fit": res["fit"], "sigma": res["sigma"],
+        "features": list(res["model"].features), "fit": res["fit"], "sigma": res["sigma"],
         "train_from": res["train_from"], "train_to": res["train_to"],
         "trained_at": datetime.now(timezone.utc), "thresholds": res["thresholds"],
         "metrics": public_metrics(res, version, str(path)),
