@@ -18,6 +18,8 @@ import { fmtDate, fmtNum, fmtTs } from '../../utils/format';
 import {
   COOLING_NAMES,
   eqLabel,
+  fitModeLabel,
+  FIT_MODES,
   modelVersionLabel,
   paramName,
   paramUnit,
@@ -372,12 +374,15 @@ function MlTab() {
   const report = usePolling(() => mlApi.report(), null);
   const [tsn, setTsn] = useState<string | undefined>(undefined);
   const [job, setJob] = useState<Record<string, unknown> | null>(null);
+  const [trainOpen, setTrainOpen] = useState(false);
+  const [fitMode, setFitMode] = useState<string>('spec');
   const timer = useRef<ReturnType<typeof setInterval>>();
 
   useEffect(() => () => clearInterval(timer.current), []);
 
   const train = async () => {
-    const res = await mlApi.train(tsn);
+    setTrainOpen(false);
+    const res = await mlApi.train(tsn, fitMode);
     setJob(res ?? {});
     message.info('Обучение запущено');
     const jobId = res && (res.jobId ?? res.id ?? res.job_id);
@@ -399,6 +404,13 @@ function MlTab() {
         /* keep polling */
       }
     }, 2000);
+  };
+
+  const openTrain = () => {
+    // default threshold mode = the server's current mode of the selected TSN (GET /ml/model)
+    const row = modelList?.find((m) => !tsn || String(m.equipmentId ?? m.equipmentCode ?? m.tsn) === tsn);
+    setFitMode(row && row.fitMode ? String(row.fitMode) : 'spec');
+    setTrainOpen(true);
   };
 
   const modelList = Array.isArray(models.data)
@@ -428,7 +440,7 @@ function MlTab() {
               onChange={setTsn}
               options={['TSN-1', 'TSN-2'].map((c) => ({ value: c, label: eqLabel(c) }))}
             />
-            <Button type="primary" icon={<ExperimentOutlined />} onClick={train}>
+            <Button type="primary" icon={<ExperimentOutlined />} onClick={openTrain}>
               Переобучить ML-модель
             </Button>
             <Button aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => models.reload()} />
@@ -462,7 +474,24 @@ function MlTab() {
                   return `${sourceLabel(src.source)}, ${fmtDate(r.trainFrom)} — ${fmtDate(r.trainTo)}`;
                 },
               },
-              { title: 'Порог FIT, °C', align: 'right', render: (_, r) => fmtNum(r.fitThreshold ?? r.fit, 2) },
+              {
+                title: 'Порог FIT, °C',
+                align: 'right',
+                render: (_, r) => {
+                  const mode = String(r.fitMode ?? 'spec');
+                  const dbm = (r.detectionByMode ?? {}) as Record<string, Record<string, number>>;
+                  const other = mode === 'calibrated' ? 'spec' : 'calibrated';
+                  const otherFit = mode === 'calibrated' ? r.fitSpec : r.fitCalibrated;
+                  const otherFa = dbm[other]?.false_alarms_per_month;
+                  const tip =
+                    otherFit != null || otherFa != null
+                      ? `${fitModeLabel(other)}: ${otherFit != null ? `${fmtNum(otherFit, 2)} °C` : '—'}` +
+                        (otherFa != null ? `; ложных срабатываний ${fmtNum(otherFa, 2)}/мес` : '')
+                      : undefined;
+                  const cell = <span>{fmtNum(r.fitThreshold ?? r.fit, 2)} ({fitModeLabel(mode)})</span>;
+                  return tip ? <Tooltip title={tip}>{cell}</Tooltip> : cell;
+                },
+              },
               {
                 title: 'Ошибка MAE, °C',
                 align: 'right',
@@ -499,6 +528,34 @@ function MlTab() {
         )}
         {!md && !metrics && <Typography.Text type="secondary">Отчёт недоступен</Typography.Text>}
       </Card>
+      <Modal
+        title="Переобучить ML-модель"
+        open={trainOpen}
+        okText="Обучить"
+        cancelText="Отмена"
+        onOk={train}
+        onCancel={() => setTrainOpen(false)}
+      >
+        <Space direction="vertical" style={{ width: '100%' }} size="small">
+          <Typography.Text>
+            ТСН: {tsn ? eqLabel(tsn) : 'все активные'}; данные — синтетические, 365 дней.
+          </Typography.Text>
+          <div>
+            <Typography.Text strong>Порог FIT</Typography.Text>
+            <Select
+              style={{ width: '100%', marginTop: 4 }}
+              value={fitMode}
+              onChange={setFitMode}
+              options={Object.entries(FIT_MODES).map(([value, label]) => ({ value, label }))}
+            />
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              «по формуле ТЗ» — mean(|E|) + 4·std(|E|) на проверочной выборке; «калиброванный» — порог,
+              при котором ложных срабатываний не больше целевого числа в месяц (отклонение от ТЗ,
+              docs/DECISIONS.md пункт 60). По умолчанию — текущий режим сервера.
+            </Typography.Text>
+          </div>
+        </Space>
+      </Modal>
     </Space>
   );
 }

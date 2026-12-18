@@ -285,6 +285,15 @@ export function modelVersionLabel(v: unknown): string {
   return `от ${d.local().format('DD.MM.YYYY HH:mm')}`;
 }
 
+/** Способ расчёта порога FIT (ml_model.fit_mode): формула ТЗ или калибровка по целевому числу
+ *  ложных срабатываний (отклонение от ТЗ, docs/DECISIONS.md пункт 60). */
+export const FIT_MODES: Record<string, string> = {
+  spec: 'по формуле ТЗ',
+  calibrated: 'калиброванный',
+};
+export const fitModeLabel = (v: unknown) =>
+  (v ? FIT_MODES[String(v)] ?? humanize(String(v)) : '—');
+
 /** Last resort for unknown codes: SOME_CODE -> "Some code" (never empty, never the table name). */
 export function humanize(s: string): string {
   if (!s) return '—';

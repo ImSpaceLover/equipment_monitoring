@@ -46,6 +46,35 @@ def test_parse_seeds():
         parse_seeds("")
 
 
+def test_evaluate_fit_mode_both():
+    """--fit-mode both: one fit per pair, one row per threshold mode, aggregates nested per mode."""
+    res = evaluate(["TSN-1"], seeds=[1], days=30, fit_mode="both")
+    assert res["fit_mode"] == "both"
+    assert len(res["rows"]) == 2 and {r["fit_mode"] for r in res["rows"]} == {"spec", "calibrated"}
+    for mode in ("spec", "calibrated"):
+        agg = res["by_tsn"]["TSN-1"][mode]
+        assert agg["seeds"] == 1 and agg["false_alarms"] >= 0
+        assert res["overall"][mode]["pooled_rate"] == agg["pooled_rate"]
+    with pytest.raises(ValueError):
+        evaluate(["TSN-1"], seeds=[1], days=30, fit_mode="nope")
+
+
+def test_markdown_table_both_modes():
+    a = {"seeds": 1, "false_alarms": 2, "clean_hours": 720, "months": 1.0, "pooled_rate": 2.0,
+         "ci90": [0.55, 7.22], "episodes": 1, "detected_episodes": 1, "pooled_recall": 1.0,
+         "delay_mean_h": 1.0, "mae_mean": 0.03, "mae_max": 0.03, "fit_mean": 0.13, "seeds_le_1": 0}
+    summary = {"fit_mode": "both", "by_tsn": {"TSN-1": {"spec": a, "calibrated": dict(a, false_alarms=0,
+                                                                                       pooled_rate=0.0,
+                                                                                       ci90=[0.0, 4.2],
+                                                                                       seeds_le_1=1)}},
+               "overall": {"spec": a, "calibrated": a}}
+    tbl = markdown_table(summary)
+    assert "### spec threshold" in tbl and "### calibrated threshold" in tbl
+    assert tbl.count("| TSN-1 |") == 2
+    md = report.multi_seed_markdown(summary)
+    assert "### calibrated threshold" in md and "| TSN-1 |" in md
+
+
 def test_markdown_table_and_report_section(tmp_path):
     summary = {
         "generated_at": "2026-01-02T03:04:05Z", "days": 365, "seeds": [42, 43],

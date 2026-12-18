@@ -1,7 +1,7 @@
 """REST API of ml-twin (port 8085) and the lifecycle of the streaming consumer.
 
 GET  /health                  no auth; 200 {"status":"UP"} once every TSN has an active model, else 503
-POST /ml/train                ENGINEER/ADMIN; body {"tsn","source","from","to","days","seed"} -> 202 {"jobId"}
+POST /ml/train                ENGINEER/ADMIN; body {"tsn","source","from","to","days","seed","fitMode"} -> 202 {"jobId"}
 GET  /ml/train/{jobId}        any valid token; job status and results
 GET  /ml/model                any valid token; active models per TSN with metadata and metrics
 GET  /ml/report               any valid token; {"models": {tsn: metrics}, "markdown": "...", "images": {...}}
@@ -114,9 +114,11 @@ class Service:
         self.startup_error = None
         log.info("models ready: %s", {k: v["version"] for k, v in self.registry.all().items()})
 
-    def _train_and_activate(self, tsn, source, days, seed, t_from, t_to, progress=None) -> dict[str, Any]:
+    def _train_and_activate(self, tsn, source, days, seed, t_from, t_to, progress=None,
+                            fit_mode: str | None = None) -> dict[str, Any]:
         from .train import public_metrics, run_training
-        res = run_training(tsn, source, days, seed, t_from, t_to, db=self.db, progress=progress)
+        res = run_training(tsn, source, days, seed, t_from, t_to, db=self.db, progress=progress,
+                           fit_mode=fit_mode)
         self.registry.load_file(tsn, res["file_path"])
         out = public_metrics(res)
         out["ml_model_id"] = res.get("ml_model_id")
@@ -146,7 +148,8 @@ class Service:
             try:
                 job["results"][tsn] = self._train_and_activate(
                     tsn, req.source, req.days, req.seed, req.from_, req.to,
-                    progress=lambda m, t=tsn: job["progress"].append(f"{_now()} {t}: {m}"))
+                    progress=lambda m, t=tsn: job["progress"].append(f"{_now()} {t}: {m}"),
+                    fit_mode=req.fit_mode)
             except Exception as e:  # noqa: BLE001
                 log.exception("training job %s, %s failed", job["jobId"], tsn)
                 job["errors"][tsn] = str(e)
@@ -247,12 +250,17 @@ def create_app(service: Service | None = None, start_background: bool = True) ->
             b = s.registry.get(tsn) or {}
             r = rows.get(tsn, {})
             m = b.get("metrics", {})
+            by_mode = m.get("detection_by_mode") or b.get("detection_by_mode") or {}
             out.append({
                 "equipmentId": tsn, "id": r.get("id"), "version": r.get("version") or b.get("version"),
                 "isActive": True, "method": "ML_TOPOIL", "modelName": b.get("model_name"),
                 "trainFrom": _iso(r.get("train_from") or b.get("train_from")),
                 "trainTo": _iso(r.get("train_to") or b.get("train_to")),
                 "fitThreshold": r.get("fit_threshold", b.get("fit")), "sigma": r.get("sigma", b.get("sigma")),
+                "fitMode": r.get("fit_mode") or b.get("fit_mode") or "spec",
+                "fitSpec": r.get("fit_spec") if r.get("fit_spec") is not None else b.get("fit_spec"),
+                "fitCalibrated": ((b.get("fit_calibration") or {}).get("fit")
+                                  if isinstance(b.get("fit_calibration"), dict) else None),
                 "filePath": r.get("file_path") or b.get("file_path"),
                 "features": b.get("features"), "trainedAt": _iso(b.get("trained_at")),
                 "loaded": s.registry.get(tsn) is not None and
@@ -260,6 +268,9 @@ def create_app(service: Service | None = None, start_background: bool = True) ->
                 "source": m.get("source"), "test": m.get("test"),
                 "detection": {k: (m.get("detection") or {}).get(k) for k in
                               ("recall", "delay_mean_h", "false_alarms_per_month")},
+                "detectionByMode": {
+                    mode: {k: (d or {}).get(k) for k in ("recall", "delay_mean_h", "false_alarms_per_month")}
+                    for mode, d in by_mode.items()} or None,
             })
         return out
 

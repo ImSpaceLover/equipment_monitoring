@@ -102,9 +102,9 @@ WebSocket: STOMP over WebSocket `ws://localhost:8080/ws?token=<JWT>` (no SockJS)
 
 | Method and path | Roles | Description |
 | --- | --- | --- |
-| `POST /api/ml/train` `{tsn?, source: synthetic\|measurements, from, to, days, seed}` | ENGINEER | background training, 202 `{jobId}`; measurements need >= 30 days |
+| `POST /api/ml/train` `{tsn?, source: synthetic\|measurements, from, to, days, seed, fitMode?: spec\|calibrated}` | ENGINEER | background training, 202 `{jobId}`; measurements need >= 30 days; `fitMode` = threshold mode of the trained model (default: the server's `ML_FIT_MODE`, i.e. `spec`), anything else -> 422 |
 | `GET /api/ml/train/{jobId}` | ENGINEER | job status and metrics |
-| `GET /api/ml/model` | ENGINEER | active models per TSN |
+| `GET /api/ml/model` | ENGINEER | active models per TSN; adds `fitMode` (`spec`/`calibrated`), `fitSpec` (the spec-formula threshold, stored for calibrated models too), `fitCalibrated` and `detectionByMode` (`{spec, calibrated}` each with `recall`, `delay_mean_h`, `false_alarms_per_month`) |
 | `GET /api/ml/report`, `GET /api/ml/report/img/{name}` | ENGINEER | quality report (markdown, metrics, PNG plots) |
 
 ## test-service

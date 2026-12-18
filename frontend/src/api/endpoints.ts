@@ -526,7 +526,8 @@ export interface DataExtent {
 // ---------- ML ----------
 export const mlApi = {
   models: (): Promise<unknown> => api.get('/ml/model'),
-  train: (tsn?: string) => api.post<Record<string, unknown>>('/ml/train', { source: 'synthetic', ...(tsn ? { tsn } : {}) }),
+  train: (tsn?: string, fitMode?: string) =>
+    api.post<Record<string, unknown>>('/ml/train', { source: 'synthetic', ...(tsn ? { tsn } : {}), ...(fitMode ? { fitMode } : {}) }),
   job: (jobId: string) => api.get<Record<string, unknown>>(`/ml/train/${enc(jobId)}`, undefined, { silent: true }),
   report: () => api.get<unknown>('/ml/report'),
 };

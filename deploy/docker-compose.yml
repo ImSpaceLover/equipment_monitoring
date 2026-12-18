@@ -201,6 +201,8 @@ services:
       DEMO_MODE: ${DEMO_MODE:-true}
       MODELS_DIR: /models
       DOCS_DIR: /app/docs
+      ML_FIT_MODE: ${ML_FIT_MODE:-spec}
+      ML_TARGET_FA_PER_MONTH: ${ML_TARGET_FA_PER_MONTH:-0.5}
       TZ: UTC
     volumes:
       - ml-models:/models

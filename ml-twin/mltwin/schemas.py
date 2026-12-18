@@ -40,3 +40,5 @@ class TrainRequest(BaseModel):
     to: Optional[datetime] = None
     days: Optional[int] = Field(default=None, ge=14, le=3650)
     seed: Optional[int] = None
+    # threshold mode of the trained model (DECISIONS 60); None = the server default ML_FIT_MODE
+    fit_mode: Optional[Literal["spec", "calibrated"]] = Field(default=None, alias="fitMode")

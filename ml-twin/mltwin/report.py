@@ -54,10 +54,14 @@ Method in short:
 * targets: recall >= 90 %, <= 1 false alarm per month, MAE <= 1.5 degC (not met values are marked **NOT MET**).
 
 Known limitations (honest reading of the numbers below):
-* the false-alarm target is **not met**: about 1.2 alarms per month are measurement noise. The synthetic plant
+* the false-alarm target is **not met in the default (spec) mode**: 1.14 alarms per month pooled over 20 runs
+  (90 % CI 1.02-1.28, see «Multi-seed evaluation»); they are measurement noise. The synthetic plant
   follows the same equation as `theta_o_phys`, so the residual is almost only the N(0, 0.3) sensor noise averaged
   per hour (std of E about 0.04 degC); `FIT = mean(|E|) + 4 std(|E|)` of a half-normal |E| lies at about 3.2 sigma
-  of E, and level 1 needs only one hour above FIT, which gives roughly one alarm a month by construction;
+  of E, and level 1 needs only one hour above FIT, which gives roughly one alarm a month by construction.
+  The opt-in calibrated threshold (`ML_FIT_MODE=calibrated`, DECISIONS 60 — a deviation from the spec formula)
+  brings the pooled rate to 0.89 per month (90 % CI 0.79-1.01) with recall 100 % and the same delay, but its
+  upper CI still touches 1.0;
 * overloads now cause only a few alarms a year (before `theta_o_phys`: almost one per overload episode);
 * FIT (about 0.13 degC) reflects synthetic noise only; a model trained on real measurements gets its FIT from the
   real sensor and model errors.
@@ -143,6 +147,27 @@ def section_markdown(m: dict[str, Any]) -> str:
             lines.append("")
     else:
         lines += ["No anomaly set.", ""]
+    # threshold modes (plan step 3): the spec formula vs the calibrated GPD threshold; the detection
+    # table above judges the active mode, this one always shows both
+    by_mode = m.get("detection_by_mode") or {}
+    cal = m.get("fit_calibration") or {}
+    if by_mode and cal:
+        active = m.get("fit_mode") or "spec"
+        lines += ["### Threshold modes", "",
+                  "| Mode | FIT, degC | false alarms /month | recall | mean delay, h |",
+                  "| --- | --- | --- | --- | --- |"]
+        for mode, fit_v in (("spec", m.get("fit_spec")), ("calibrated", cal.get("fit"))):
+            d = by_mode.get(mode) or {}
+            mark = " (active)" if mode == active else ""
+            lines.append(
+                f"| {mode}{mark} | {_f(fit_v)} | {_f(d.get('false_alarms_per_month'), 2)} | "
+                f"{'-' if d.get('recall') is None else format(100 * d['recall'], '.1f') + ' %'} | "
+                f"{'-' if d.get('delay_mean_h') is None else format(d['delay_mean_h'], '.1f')} |")
+        xi_s = (f", xi = {cal['xi']:.3f}, beta = {cal['beta']:.3f}, u = {cal['u']:.3f}"
+                if cal.get("xi") is not None and cal.get("beta") is not None else "")
+        lines += ["", f"Calibrated threshold: GPD peaks over threshold for a target of "
+                      f"{config.TARGET_FA_PER_MONTH:g} false alarms per month, method `{cal.get('method')}`{xi_s}. "
+                      f"It is a deviation from the spec formula and never lower than it.", ""]
     lines += [
         f"![forecast {tsn}](img/ml_{tsn}_forecast.png)",
         "",
@@ -153,7 +178,9 @@ def section_markdown(m: dict[str, Any]) -> str:
 
 
 def multi_seed_markdown(summary: dict[str, Any]) -> str:
-    """The «Multi-seed evaluation» section body from a summary written by ``mltwin.evaluate --json``."""
+    """The «Multi-seed evaluation» section body from a summary written by ``mltwin.evaluate --json``.
+    ``--fit-mode both`` summaries carry one table per threshold mode."""
+    from .evaluate import _mode_summaries
     seeds = summary.get("seeds") or []
     seed_s = f"{seeds[0]}-{seeds[-1]}" if len(seeds) > 1 else (", ".join(str(s) for s in seeds) or "-")
     lines = [
@@ -163,20 +190,25 @@ def multi_seed_markdown(summary: dict[str, Any]) -> str:
         + (f", generated {summary['generated_at']}" if summary.get("generated_at") else "")
         + ". Pooled rate = total false alarms / (clean hours / 720); 90 % CI is the Poisson interval.",
         "",
-        "| TSN | seeds | false alarms | clean hours | pooled rate /month | 90 % CI | pooled recall | "
-        "mean delay, h | MAE mean / max, °C | FIT mean, °C | seeds with rate ≤ 1.0 |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
-    items = list(summary.get("by_tsn", {}).items()) + [("overall", summary.get("overall") or {})]
-    for name, a in items:
-        lines.append(
-            f"| {name} | {a['seeds']} | {a['false_alarms']} | {a['clean_hours']} | {_f(a['pooled_rate'], 2)} | "
-            f"{_f(a['ci90'][0], 2)}…{_f(a['ci90'][1], 2)} | "
-            f"{'-' if a['pooled_recall'] is None else format(100 * a['pooled_recall'], '.1f') + ' %'} | "
-            f"{'-' if a['delay_mean_h'] is None else format(a['delay_mean_h'], '.1f')} | "
-            f"{'-' if a['mae_mean'] is None else format(a['mae_mean'], '.3f') + ' / ' + format(a['mae_max'], '.3f')} | "
-            f"{'-' if a['fit_mean'] is None else format(a['fit_mean'], '.3f')} | {a['seeds_le_1']}/{a['seeds']} |")
-    return "\n".join(lines) + "\n"
+    for mode, by, ov in _mode_summaries(summary):
+        if summary.get("fit_mode") == "both":
+            lines += [f"### {mode} threshold", ""]
+        lines += [
+            "| TSN | seeds | false alarms | clean hours | pooled rate /month | 90 % CI | pooled recall | "
+            "mean delay, h | MAE mean / max, °C | FIT mean, °C | seeds with rate ≤ 1.0 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for name, a in list(by.items()) + [("overall", ov)]:
+            lines.append(
+                f"| {name} | {a['seeds']} | {a['false_alarms']} | {a['clean_hours']} | {_f(a['pooled_rate'], 2)} | "
+                f"{_f(a['ci90'][0], 2)}…{_f(a['ci90'][1], 2)} | "
+                f"{'-' if a['pooled_recall'] is None else format(100 * a['pooled_recall'], '.1f') + ' %'} | "
+                f"{'-' if a['delay_mean_h'] is None else format(a['delay_mean_h'], '.1f')} | "
+                f"{'-' if a['mae_mean'] is None else format(a['mae_mean'], '.3f') + ' / ' + format(a['mae_max'], '.3f')} | "
+                f"{'-' if a['fit_mean'] is None else format(a['fit_mean'], '.3f')} | {a['seeds_le_1']}/{a['seeds']} |")
+        lines.append("")
+    return "\n".join(lines).rstrip("\n") + "\n"
 
 
 def multi_seed_section(docs_dir: Path | None = None) -> str:

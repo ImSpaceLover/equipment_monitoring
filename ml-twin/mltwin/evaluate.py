@@ -38,18 +38,14 @@ def poisson_ci(n: int, months: float) -> tuple[float, float]:
     return lo, hi
 
 
-def evaluate_one(tsn: str, seed: int, days: int, features: list[str] | None = None) -> dict[str, Any]:
-    """Train and evaluate one (tsn, seed); no files, no DB (fit_and_evaluate only computes).
-    ``features``: feature columns to train on (default FEATURES) — the ablation of the false-alarm plan."""
-    hourly = synth.generate(tsn, days, seed)
-    anomalies, _ = synth.generate_anomalies(tsn, days, seed)
-    src = {"source": "synthetic", "days": days, "seed": seed, "start": synth.START.isoformat()}
-    res = train.fit_and_evaluate(tsn, hourly, anomalies, dict(DEFAULT_THRESHOLDS), src, features=features)
-    det = res["detection"] or {}
+def _row_from(tsn: str, seed: int, res: dict[str, Any], mode: str) -> dict[str, Any]:
+    """One per-seed row for a threshold mode, from a fit_and_evaluate result (both modes are computed)."""
+    det = (res.get("detection_by_mode") or {}).get(mode) or {}
     fa = int(det.get("false_alarms") or 0)
     clean = int(det.get("clean_hours") or 0)
+    fit = float(res["fit_spec"] if mode == "spec" else res["fit_calibration"]["fit"])
     return {
-        "tsn": tsn, "seed": seed,
+        "tsn": tsn, "seed": seed, "fit_mode": mode,
         "false_alarms": fa,
         "clean_hours": clean,
         "false_alarms_overload": int(det.get("false_alarms_overload") or 0),
@@ -58,9 +54,21 @@ def evaluate_one(tsn: str, seed: int, days: int, features: list[str] | None = No
         "delay_mean_h": det.get("delay_mean_h"),
         "mae": float(res["test"]["mae"]),
         "mae_val": float(res["scores"][res["model_name"]]["val"]["mae"]),
-        "fit": float(res["fit"]),
+        "fit": fit,
         "rate_per_month": (fa / (clean / 720.0)) if clean else None,
     }
+
+
+def evaluate_one(tsn: str, seed: int, days: int, features: list[str] | None = None,
+                 fit_mode: str = "spec") -> dict[str, Any]:
+    """Train and evaluate one (tsn, seed); no files, no DB (fit_and_evaluate only computes).
+    ``features``: feature columns to train on (default FEATURES) — the ablation of the false-alarm plan.
+    ``fit_mode``: "spec" or "calibrated" — which threshold mode the row reports (both are always fitted)."""
+    hourly = synth.generate(tsn, days, seed)
+    anomalies, _ = synth.generate_anomalies(tsn, days, seed)
+    src = {"source": "synthetic", "days": days, "seed": seed, "start": synth.START.isoformat()}
+    res = train.fit_and_evaluate(tsn, hourly, anomalies, dict(DEFAULT_THRESHOLDS), src, features=features)
+    return _row_from(tsn, seed, res, fit_mode)
 
 
 def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -93,32 +101,61 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _run_pair(pair: tuple[str, int, int, list[str] | None]) -> dict[str, Any]:
+def _run_pair(pair: tuple[str, int, int, list[str] | None, str]) -> dict[str, Any]:
+    tsn, seed, days, features, fit_mode = pair
+    return evaluate_one(tsn, seed, days, features=features, fit_mode=fit_mode)
+
+
+def _run_pair_both(pair: tuple[str, int, int, list[str] | None]) -> list[dict[str, Any]]:
+    """One fit, two rows: ``--fit-mode both`` must not train every model twice."""
     tsn, seed, days, features = pair
-    return evaluate_one(tsn, seed, days, features=features)
+    hourly = synth.generate(tsn, days, seed)
+    anomalies, _ = synth.generate_anomalies(tsn, days, seed)
+    src = {"source": "synthetic", "days": days, "seed": seed, "start": synth.START.isoformat()}
+    res = train.fit_and_evaluate(tsn, hourly, anomalies, dict(DEFAULT_THRESHOLDS), src, features=features)
+    return [_row_from(tsn, seed, res, m) for m in ("spec", "calibrated")]
 
 
-def evaluate(tsns: Iterable[str], seeds: Iterable[int], days: int = 365, jobs: int = 1,
-             features: list[str] | None = None) -> dict[str, Any]:
-    """Evaluate every (tsn, seed); per-seed rows plus pooled aggregates per TSN and overall."""
-    tsns, seeds = list(tsns), list(seeds)
-    pairs = [(t, s, days, features) for t in tsns for s in seeds]
+def _map(pairs: list, fn, jobs: int) -> list:
     if jobs > 1 and len(pairs) > 1:
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max_workers=jobs) as ex:
-            rows = list(ex.map(_run_pair, pairs))
-    else:
-        rows = [_run_pair(p) for p in pairs]
-    by_tsn = {t: _aggregate([r for r in rows if r["tsn"] == t]) for t in tsns}
-    return {
+            return list(ex.map(fn, pairs))
+    return [fn(p) for p in pairs]
+
+
+def evaluate(tsns: Iterable[str], seeds: Iterable[int], days: int = 365, jobs: int = 1,
+             features: list[str] | None = None, fit_mode: str = "spec") -> dict[str, Any]:
+    """Evaluate every (tsn, seed); per-seed rows plus pooled aggregates per TSN and overall.
+    ``fit_mode`` "both" fits once per pair and reports the aggregates of each threshold mode
+    (``by_tsn[tsn]`` and ``overall`` become {"spec": ..., "calibrated": ...})."""
+    if fit_mode not in ("spec", "calibrated", "both"):
+        raise ValueError(f"unknown fit mode {fit_mode!r}")
+    tsns, seeds = list(tsns), list(seeds)
+    summary: dict[str, Any] = {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "days": days,
         "seeds": seeds,
         "features": list(features) if features else list(FEATURES),
-        "rows": rows,
-        "by_tsn": by_tsn,
-        "overall": _aggregate(rows),
+        "fit_mode": fit_mode,
     }
+    if fit_mode == "both":
+        pairs = [(t, s, days, features) for t in tsns for s in seeds]
+        rows = [r for group in _map(pairs, _run_pair_both, jobs) for r in group]
+        summary["rows"] = rows
+        summary["by_tsn"] = {
+            t: {m: _aggregate([r for r in rows if r["tsn"] == t and r["fit_mode"] == m])
+                for m in ("spec", "calibrated")}
+            for t in tsns}
+        summary["overall"] = {m: _aggregate([r for r in rows if r["fit_mode"] == m])
+                              for m in ("spec", "calibrated")}
+        return summary
+    pairs = [(t, s, days, features, fit_mode) for t in tsns for s in seeds]
+    rows = _map(pairs, _run_pair, jobs)
+    summary["rows"] = rows
+    summary["by_tsn"] = {t: _aggregate([r for r in rows if r["tsn"] == t]) for t in tsns}
+    summary["overall"] = _aggregate(rows)
+    return summary
 
 
 def parse_seeds(spec: str) -> list[int]:
@@ -148,23 +185,36 @@ def _fmt_ci(ci: list[float | None]) -> str:
     return f"{ci[0]:.2f}…{ci[1]:.2f}"
 
 
+def _mode_summaries(summary: dict[str, Any]) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """[(mode, by_tsn, overall)] — one entry for single-mode runs, two for ``--fit-mode both``."""
+    by, ov = summary.get("by_tsn") or {}, summary.get("overall") or {}
+    nested = bool(by) and all(isinstance(v, dict) and "spec" in v and "calibrated" in v for v in by.values())
+    if summary.get("fit_mode") == "both" and nested:
+        return [(m, {t: v[m] for t, v in by.items()}, ov.get(m) or {}) for m in ("spec", "calibrated")]
+    return [(summary.get("fit_mode") or "spec", by, ov)]
+
+
 def markdown_table(summary: dict[str, Any]) -> str:
-    """Markdown table of the aggregates (per TSN and overall)."""
-    lines = [
-        "| TSN | seeds | false alarms | clean hours | pooled rate /month | 90 % CI | pooled recall | "
-        "mean delay, h | MAE mean / max, °C | FIT mean, °C | seeds with rate ≤ 1.0 |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    ]
-    items = list(summary.get("by_tsn", {}).items()) + [("overall", summary.get("overall") or {})]
-    for name, a in items:
-        lines.append(
-            f"| {name} | {a['seeds']} | {a['false_alarms']} | {a['clean_hours']} | {_fmt_rate(a['pooled_rate'])} | "
-            f"{_fmt_ci(a['ci90'])} | "
-            f"{'-' if a['pooled_recall'] is None else format(100 * a['pooled_recall'], '.1f') + ' %'} | "
-            f"{'-' if a['delay_mean_h'] is None else format(a['delay_mean_h'], '.1f')} | "
-            f"{'-' if a['mae_mean'] is None else format(a['mae_mean'], '.3f') + ' / ' + format(a['mae_max'], '.3f')} | "
-            f"{'-' if a['fit_mean'] is None else format(a['fit_mean'], '.3f')} | {a['seeds_le_1']}/{a['seeds']} |")
-    return "\n".join(lines)
+    """Markdown table of the aggregates (per TSN and overall); one table per threshold mode for "both"."""
+    parts = []
+    for mode, by, ov in _mode_summaries(summary):
+        lines = [
+            "| TSN | seeds | false alarms | clean hours | pooled rate /month | 90 % CI | pooled recall | "
+            "mean delay, h | MAE mean / max, °C | FIT mean, °C | seeds with rate ≤ 1.0 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for name, a in list(by.items()) + [("overall", ov)]:
+            lines.append(
+                f"| {name} | {a['seeds']} | {a['false_alarms']} | {a['clean_hours']} | {_fmt_rate(a['pooled_rate'])} | "
+                f"{_fmt_ci(a['ci90'])} | "
+                f"{'-' if a['pooled_recall'] is None else format(100 * a['pooled_recall'], '.1f') + ' %'} | "
+                f"{'-' if a['delay_mean_h'] is None else format(a['delay_mean_h'], '.1f')} | "
+                f"{'-' if a['mae_mean'] is None else format(a['mae_mean'], '.3f') + ' / ' + format(a['mae_max'], '.3f')} | "
+                f"{'-' if a['fit_mean'] is None else format(a['fit_mean'], '.3f')} | {a['seeds_le_1']}/{a['seeds']} |")
+        if summary.get("fit_mode") == "both":
+            lines.insert(0, f"### {mode} threshold\n")
+        parts.append("\n".join(lines))
+    return "\n\n".join(parts)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -177,12 +227,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="seed range or list, e.g. 42-51 or 1,3,7-9")
     ap.add_argument("--days", type=int, default=config.DEFAULT_DAYS)
     ap.add_argument("--jobs", type=int, default=1, help="parallel worker processes")
+    ap.add_argument("--fit-mode", choices=["spec", "calibrated", "both"], default=config.FIT_MODE,
+                    help="threshold mode of the rows; \"both\" fits once per pair and aggregates each mode")
     ap.add_argument("--json", type=Path, default=None, help="write rows and aggregates to this JSON file")
     a = ap.parse_args(argv)
     tsns = a.tsn or config.default_tsns()
     seeds = parse_seeds(a.seeds)
-    log.info("evaluating %s x seeds %s x %s days (jobs=%s)", tsns, seeds, a.days, a.jobs)
-    summary = evaluate(tsns, seeds, days=a.days, jobs=a.jobs)
+    log.info("evaluating %s x seeds %s x %s days (jobs=%s, fit_mode=%s)", tsns, seeds, a.days, a.jobs, a.fit_mode)
+    summary = evaluate(tsns, seeds, days=a.days, jobs=a.jobs, fit_mode=a.fit_mode)
     print(markdown_table(summary))
     if a.json:
         a.json.parent.mkdir(parents=True, exist_ok=True)

@@ -50,6 +50,12 @@ DEFAULT_DAYS = int(_env("ML_DEFAULT_DAYS", "365"))
 DEFAULT_SEED = int(_env("ML_DEFAULT_SEED", "42"))
 PORT = int(_env("PORT", "8085"))
 
+# threshold mode of a trained model (docs/plans/ML_FALSE_ALARMS_PLAN.md step 3, DECISIONS 60):
+# "spec" = FIT = mean(|E|) + 4 std(|E|) on validation (spec 6.2, the default);
+# "calibrated" = the GPD (peak-over-threshold) quantile of |E| for ML_TARGET_FA_PER_MONTH.
+FIT_MODE = _env("ML_FIT_MODE", "spec").lower()
+TARGET_FA_PER_MONTH = float(_env("ML_TARGET_FA_PER_MONTH", "0.5"))
+
 TOPIC_IN = _env("ML_TOPIC_IN", "telemetry.valid")
 TOPIC_OUT = _env("ML_TOPIC_OUT", "ml.residual")
 GROUP_ID = _env("ML_GROUP_ID", "ml-twin")

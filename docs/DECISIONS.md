@@ -220,3 +220,20 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     is therefore still not met (1.145 overall, 90 % CI 1.02-1.28); the threshold mode (step 3 of the plan) is
     the remaining lever. The feature-subset parameter of `train.fit_and_evaluate` / `evaluate.evaluate` (the
     ablation harness) is kept for future feature work.
+60. Deviation from spec 7.1 (threshold `FIT = mean(|E|) + 4 std(|E|)` on the validation residuals): ml-twin
+    offers an optional calibrated threshold. `ML_FIT_MODE=spec` (the default) keeps the spec formula exactly;
+    `ML_FIT_MODE=calibrated` fits a GPD (peaks over threshold) to the upper tail of |E| and takes the quantile
+    that corresponds to `ML_TARGET_FA_PER_MONTH` (default 0.5) exceedances per month, floored at the spec FIT so
+    the calibrated threshold is never lower than the spec one. Every model stores both thresholds (`fit` = the
+    active mode, `fit_spec`, and the calibration parameters); `GET /ml/model` exposes `fitMode`, `fitSpec` and
+    `detectionByMode` (recall, delay, false alarms per month for each mode); the retrain dialog and
+    `POST /ml/train {fitMode}` pick the mode per training. Reason (plan section 0.3): with Gaussian errors the
+    spec formula sits at about 3.2 sigma of E, which is 0.00133 exceedances per hour, i.e. about 0.96 false
+    alarms per 720 h independent of how accurate the model is — the spec formula alone cannot meet the <= 1 per
+    month target. Measured (2 TSN x 10 seeds x 365 days, pooled): spec 1.14/month (90 % CI 1.02-1.28),
+    calibrated 0.89/month (90 % CI 0.79-1.01), recall 100 % and the same delay in both modes; the calibrated
+    point estimate meets the <= 1 target but its upper CI still touches 1.0 and the 0.5/month target is not
+    reached (the GPD tail extrapolation from ~1300 validation hours underestimates the needed quantile).
+    Alternative rejected: changing the level rule (level 1 only from 2 of 6 hours above FIT) — it would lower
+    the rate but slow detection and delay warnings; the calibrated threshold lowers the rate without touching
+    detection. The default stays `spec` so the documented spec behaviour is unchanged unless explicitly enabled.
