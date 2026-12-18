@@ -433,7 +433,7 @@ function MlTab() {
         size="small"
         title="Активные ML-модели"
         extra={
-          <Space>
+          <Space wrap>
             <Select
               allowClear
               placeholder="все ТСН"
