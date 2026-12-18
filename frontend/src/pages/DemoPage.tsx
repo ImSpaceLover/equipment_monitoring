@@ -217,7 +217,7 @@ export default function DemoPage() {
               {Object.entries(tsnState).map(([code, s]) => (
                 <Col xs={24} lg={12} key={code}>
                   <Card size="small" title={eqLabel(code)}>
-                    <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
+                    <Descriptions size="small" column={1}>
                       {Object.entries(s.values ?? {}).map(([k, v]) => {
                         const p = SIGNAL_PARAM[k] ?? k;
                         const unit = paramUnit(p);
@@ -231,13 +231,13 @@ export default function DemoPage() {
                       <Descriptions.Item label="Истинная температура верхних слоёв масла">{fmtNum(s.topOilTrue, 2)} °C</Descriptions.Item>
                       <Descriptions.Item label="Температура наиболее нагретой точки θh">{fmtNum(s.thetaH, 2)} °C</Descriptions.Item>
                       <Descriptions.Item label="Метка времени источника">{fmtUtc(s.sourceTimestamp)}</Descriptions.Item>
-                      <Descriptions.Item label="Активные сценарии" span={2}>
+                      <Descriptions.Item label="Активные сценарии">
                         {(s.activeScenarios ?? []).length
                           ? (s.activeScenarios ?? []).map((a) => <Tag color="red" key={a}>{scenarioTitle(a)}</Tag>)
                           : 'нет'}
                       </Descriptions.Item>
                       {s.lastEvent != null && (
-                        <Descriptions.Item label="Последнее событие" span={2}>
+                        <Descriptions.Item label="Последнее событие">
                           {eventText(s.lastEvent)}
                         </Descriptions.Item>
                       )}

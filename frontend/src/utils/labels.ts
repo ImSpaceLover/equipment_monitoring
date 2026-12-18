@@ -187,6 +187,7 @@ export const WO_KINDS: Record<string, string> = {
   COOLING_CHECK: 'Проверка системы охлаждения',
   OVERDUE_TESTS: 'Проведение просроченных испытаний',
   NORMAL: 'Штатная эксплуатация',
+  NONE: 'Штатная эксплуатация',
 };
 export const woKindLabel = (v: unknown) => (v ? WO_KINDS[String(v)] ?? humanize(String(v)) : '—');
 
