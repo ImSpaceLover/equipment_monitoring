@@ -3,6 +3,7 @@
 The report keeps one section per TSN between markers; retraining a TSN rewrites only its section."""
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from datetime import datetime, timezone
@@ -18,6 +19,9 @@ import numpy as np  # noqa: E402
 from . import config  # noqa: E402
 
 REPORT_NAME = "ML_REPORT.md"
+MULTI_SEED_NAME = "ml_multiseed.json"
+MULTI_SEED_BEGIN = "<!-- BEGIN MULTI_SEED -->"
+MULTI_SEED_END = "<!-- END MULTI_SEED -->"
 _lock = threading.Lock()
 
 HEADER = """# ML twin report (ml-twin)
@@ -148,6 +152,49 @@ def section_markdown(m: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def multi_seed_markdown(summary: dict[str, Any]) -> str:
+    """The «Multi-seed evaluation» section body from a summary written by ``mltwin.evaluate --json``."""
+    seeds = summary.get("seeds") or []
+    seed_s = f"{seeds[0]}-{seeds[-1]}" if len(seeds) > 1 else (", ".join(str(s) for s in seeds) or "-")
+    lines = [
+        "## Multi-seed evaluation",
+        "",
+        f"`python -m mltwin.evaluate` — {summary.get('days', '?')} days per seed, seeds {seed_s}"
+        + (f", generated {summary['generated_at']}" if summary.get("generated_at") else "")
+        + ". Pooled rate = total false alarms / (clean hours / 720); 90 % CI is the Poisson interval.",
+        "",
+        "| TSN | seeds | false alarms | clean hours | pooled rate /month | 90 % CI | pooled recall | "
+        "mean delay, h | MAE mean / max, °C | FIT mean, °C | seeds with rate ≤ 1.0 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    items = list(summary.get("by_tsn", {}).items()) + [("overall", summary.get("overall") or {})]
+    for name, a in items:
+        lines.append(
+            f"| {name} | {a['seeds']} | {a['false_alarms']} | {a['clean_hours']} | {_f(a['pooled_rate'], 2)} | "
+            f"{_f(a['ci90'][0], 2)}…{_f(a['ci90'][1], 2)} | "
+            f"{'-' if a['pooled_recall'] is None else format(100 * a['pooled_recall'], '.1f') + ' %'} | "
+            f"{'-' if a['delay_mean_h'] is None else format(a['delay_mean_h'], '.1f')} | "
+            f"{'-' if a['mae_mean'] is None else format(a['mae_mean'], '.3f') + ' / ' + format(a['mae_max'], '.3f')} | "
+            f"{'-' if a['fit_mean'] is None else format(a['fit_mean'], '.3f')} | {a['seeds_le_1']}/{a['seeds']} |")
+    return "\n".join(lines) + "\n"
+
+
+def multi_seed_section(docs_dir: Path | None = None) -> str:
+    """The multi-seed section between markers when ``docs/ml_multiseed.json`` exists, else empty.
+    A normal training keeps it: it is re-read on every report write, never dropped by accident."""
+    p = (docs_dir or config.docs_dir()) / MULTI_SEED_NAME
+    if not p.is_file():
+        return ""
+    import json
+    try:
+        summary = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        log = logging.getLogger(__name__)
+        log.warning("cannot read %s: %s", p, e)
+        return ""
+    return f"{MULTI_SEED_BEGIN}\n{multi_seed_markdown(summary)}{MULTI_SEED_END}\n"
+
+
 def plot(res: dict[str, Any], docs_dir: Path | None = None) -> list[Path]:
     d = img_dir(docs_dir)
     d.mkdir(parents=True, exist_ok=True)
@@ -212,6 +259,10 @@ def write_report(res: dict[str, Any], docs_dir: Path | None = None) -> Path:
         blocks = {t: re.search(rf"<!-- BEGIN {re.escape(t)} -->.*?<!-- END {re.escape(t)} -->\n?", text, re.S).group(0)
                   for t in secs}
         text = HEADER.rstrip("\n") + "\n\n" + "\n".join(b.rstrip("\n") + "\n" for _, b in sorted(blocks.items()))
+        # the multi-seed section lives behind the TSN sections and mirrors docs/ml_multiseed.json
+        pat_ms = re.compile(rf"{re.escape(MULTI_SEED_BEGIN)}.*?{re.escape(MULTI_SEED_END)}\n?", re.S)
+        text = pat_ms.sub("", text)
+        text += multi_seed_section(docs_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(text, encoding="utf-8")

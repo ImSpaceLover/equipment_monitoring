@@ -36,11 +36,12 @@ Known limitations (honest reading of the numbers below):
 * FIT (about 0.13 degC) reflects synthetic noise only; a model trained on real measurements gets its FIT from the
   real sensor and model errors.
 
+
 <!-- BEGIN TSN-1 -->
 ## TSN-1
 
-* model version: `v20261214204809` (Ridge hybrid), file `/models/TSN-1/v20261214204809.joblib`
-* trained: 2026-12-14 20:48:10 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
+* model version: `v20261218144353` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-1\v20261218144353.joblib`
+* trained: 2026-12-18 14:43:54 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
 * periods: train 2025-01-01T04:00:00+00:00 .. 2025-09-13T12:00:00+00:00 (6129 h), validation 2025-09-13T13:00:00+00:00 .. 2025-11-07T06:00:00+00:00 (1314 h), test 2025-11-07T07:00:00+00:00 .. 2025-12-31T23:00:00+00:00 (1313 h)
 * FIT = 0.127 degC, sigma = std(E) = 0.039 degC (validation); level thresholds (hours of |E| > FIT among the last 6): L1 >= 1, L2 >= 2, L3 >= 4, L4 >= 6, L4 also if |E| > 2 FIT
 
@@ -73,8 +74,8 @@ False alarm starts: 2025-01-05T08:00:00+00:00, 2025-01-09T05:00:00+00:00, 2025-0
 <!-- BEGIN TSN-2 -->
 ## TSN-2
 
-* model version: `v20261214204110` (Ridge hybrid), file `/models/TSN-2/v20261214204110.joblib`
-* trained: 2026-12-14 20:41:11 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
+* model version: `v20261218144403` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-2\v20261218144403.joblib`
+* trained: 2026-12-18 14:44:04 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
 * periods: train 2025-01-01T04:00:00+00:00 .. 2025-09-13T12:00:00+00:00 (6129 h), validation 2025-09-13T13:00:00+00:00 .. 2025-11-07T06:00:00+00:00 (1314 h), test 2025-11-07T07:00:00+00:00 .. 2025-12-31T23:00:00+00:00 (1313 h)
 * FIT = 0.129 degC, sigma = std(E) = 0.040 degC (validation); level thresholds (hours of |E| > FIT among the last 6): L1 >= 1, L2 >= 2, L3 >= 4, L4 >= 6, L4 also if |E| > 2 FIT
 
@@ -103,3 +104,14 @@ False alarm starts: 2025-01-17T06:00:00+00:00, 2025-01-24T14:00:00+00:00, 2025-0
 
 ![residual TSN-2](img/ml_TSN-2_residual.png)
 <!-- END TSN-2 -->
+<!-- BEGIN MULTI_SEED -->
+## Multi-seed evaluation
+
+`python -m mltwin.evaluate` — 365 days per seed, seeds 42-51, generated 2026-12-18T14:40:36Z. Pooled rate = total false alarms / (clean hours / 720); 90 % CI is the Poisson interval.
+
+| TSN | seeds | false alarms | clean hours | pooled rate /month | 90 % CI | pooled recall | mean delay, h | MAE mean / max, °C | FIT mean, °C | seeds with rate ≤ 1.0 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TSN-1 | 10 | 119 | 71653 | 1.20 | 1.02…1.39 | 100.0 % | 1.0 | 0.032 / 0.033 | 0.127 | 3/10 |
+| TSN-2 | 10 | 109 | 71771 | 1.09 | 0.93…1.28 | 100.0 % | 1.0 | 0.032 / 0.033 | 0.129 | 4/10 |
+| overall | 20 | 228 | 143424 | 1.14 | 1.02…1.28 | 100.0 % | 1.0 | 0.032 / 0.033 | 0.128 | 7/20 |
+<!-- END MULTI_SEED -->
