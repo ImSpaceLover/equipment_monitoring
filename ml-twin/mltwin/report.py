@@ -22,6 +22,9 @@ REPORT_NAME = "ML_REPORT.md"
 MULTI_SEED_NAME = "ml_multiseed.json"
 MULTI_SEED_BEGIN = "<!-- BEGIN MULTI_SEED -->"
 MULTI_SEED_END = "<!-- END MULTI_SEED -->"
+ETT_NAME = "ml_ett_check.json"
+ETT_BEGIN = "<!-- BEGIN ETT -->"
+ETT_END = "<!-- END ETT -->"
 _lock = threading.Lock()
 
 HEADER = """# ML twin report (ml-twin)
@@ -227,6 +230,55 @@ def multi_seed_section(docs_dir: Path | None = None) -> str:
     return f"{MULTI_SEED_BEGIN}\n{multi_seed_markdown(summary)}{MULTI_SEED_END}\n"
 
 
+def ett_markdown(summary: dict[str, Any]) -> str:
+    """The «Real-data check (ETT)» section body from ``docs/ml_ett_check.json`` (plan step 4)."""
+    lines = [
+        "## Real-data check (ETT)",
+        "",
+        f"`mltwin.ett_check` on the ETDataset (ETT-small, {summary.get('dataset', '')}), "
+        + (f"generated {summary['generated_at']}" if summary.get("generated_at") else "")
+        + f"; injected fan-failure signatures: {summary.get('inject', 0)}.",
+        "",
+        summary.get("caveats", ""),
+        "",
+    ]
+    for name, f in (summary.get("files") or {}).items():
+        lines += [f"### {name} ({f.get('rows', '?')} rows, {f.get('from', '?')} .. {f.get('to', '?')})", ""]
+        rows = f.get("results") or []
+        if not rows:
+            continue
+        lines += [
+            "| theta_a | fit mode | MAE, degC | FIT, degC | alarm runs /month (upper bound) | "
+            "injected recall | injected delay mean, h |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for r in rows:
+            inj = r.get("inject") or {}
+            rec = "-" if inj.get("recall") is None else f"{100 * inj['recall']:.0f} %"
+            dly = "-" if inj.get("delay_mean_h") is None else f"{inj['delay_mean_h']:.1f}"
+            rate = "-" if r.get("alarm_runs_per_month_upper") is None else f"{r['alarm_runs_per_month_upper']:.2f}"
+            lines.append(f"| {r.get('theta_a')} | {r.get('fit_mode')} | {r.get('mae', float('nan')):.3f} | "
+                         f"{r.get('fit', float('nan')):.3f} | {rate} | {rec} | {dly} |")
+        lines.append("")
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def ett_section(docs_dir: Path | None = None) -> str:
+    """The ETT section between markers when ``docs/ml_ett_check.json`` exists, else empty. Re-read on every
+    report write like the multi-seed section, so a normal training keeps it."""
+    p = (docs_dir or config.docs_dir()) / ETT_NAME
+    if not p.is_file():
+        return ""
+    import json
+    try:
+        summary = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        log = logging.getLogger(__name__)
+        log.warning("cannot read %s: %s", p, e)
+        return ""
+    return f"{ETT_BEGIN}\n{ett_markdown(summary)}{ETT_END}\n"
+
+
 def plot(res: dict[str, Any], docs_dir: Path | None = None) -> list[Path]:
     d = img_dir(docs_dir)
     d.mkdir(parents=True, exist_ok=True)
@@ -291,10 +343,14 @@ def write_report(res: dict[str, Any], docs_dir: Path | None = None) -> Path:
         blocks = {t: re.search(rf"<!-- BEGIN {re.escape(t)} -->.*?<!-- END {re.escape(t)} -->\n?", text, re.S).group(0)
                   for t in secs}
         text = HEADER.rstrip("\n") + "\n\n" + "\n".join(b.rstrip("\n") + "\n" for _, b in sorted(blocks.items()))
-        # the multi-seed section lives behind the TSN sections and mirrors docs/ml_multiseed.json
+        # the multi-seed and ETT sections live behind the TSN sections and mirror their JSON files; drop any
+        # embedded copy (the ordered rewrite above sorts them among the TSN codes) and re-append at the end
         pat_ms = re.compile(rf"{re.escape(MULTI_SEED_BEGIN)}.*?{re.escape(MULTI_SEED_END)}\n?", re.S)
         text = pat_ms.sub("", text)
+        pat_ett = re.compile(rf"{re.escape(ETT_BEGIN)}.*?{re.escape(ETT_END)}\n?", re.S)
+        text = pat_ett.sub("", text)
         text += multi_seed_section(docs_dir)
+        text += ett_section(docs_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(text, encoding="utf-8")

@@ -8,6 +8,7 @@ __pycache__/
 deploy/.env
 deploy/certs/*.crt
 ml-twin/data/*.parquet
+ml-twin/data/ett/
 ml-twin/models/
 *.log
 .idea/

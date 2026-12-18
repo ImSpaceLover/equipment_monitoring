@@ -41,11 +41,12 @@ Known limitations (honest reading of the numbers below):
   real sensor and model errors.
 
 
+
 <!-- BEGIN TSN-1 -->
 ## TSN-1
 
-* model version: `v20261218163229` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-1\v20261218163229.joblib`
-* trained: 2026-12-18 16:32:30 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
+* model version: `v20261218175001` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-1\v20261218175001.joblib`
+* trained: 2026-12-18 17:50:01 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
 * periods: train 2025-01-01T04:00:00+00:00 .. 2025-09-13T12:00:00+00:00 (6129 h), validation 2025-09-13T13:00:00+00:00 .. 2025-11-07T06:00:00+00:00 (1314 h), test 2025-11-07T07:00:00+00:00 .. 2025-12-31T23:00:00+00:00 (1313 h)
 * FIT = 0.127 degC, sigma = std(E) = 0.039 degC (validation); level thresholds (hours of |E| > FIT among the last 6): L1 >= 1, L2 >= 2, L3 >= 4, L4 >= 6, L4 also if |E| > 2 FIT
 
@@ -87,8 +88,8 @@ Calibrated threshold: GPD peaks over threshold for a target of 0.5 false alarms 
 <!-- BEGIN TSN-2 -->
 ## TSN-2
 
-* model version: `v20261218163246` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-2\v20261218163246.joblib`
-* trained: 2026-12-18 16:32:47 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
+* model version: `v20261218175015` (Ridge hybrid), file `C:\Users\SpaceLover\Desktop\personal_proj\equipment_monitoring\ml-twin\models\TSN-2\v20261218175015.joblib`
+* trained: 2026-12-18 17:50:15 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
 * periods: train 2025-01-01T04:00:00+00:00 .. 2025-09-13T12:00:00+00:00 (6129 h), validation 2025-09-13T13:00:00+00:00 .. 2025-11-07T06:00:00+00:00 (1314 h), test 2025-11-07T07:00:00+00:00 .. 2025-12-31T23:00:00+00:00 (1313 h)
 * FIT = 0.129 degC, sigma = std(E) = 0.040 degC (validation); level thresholds (hours of |E| > FIT among the last 6): L1 >= 1, L2 >= 2, L3 >= 4, L4 >= 6, L4 also if |E| > 2 FIT
 
@@ -147,3 +148,28 @@ Calibrated threshold: GPD peaks over threshold for a target of 0.5 false alarms 
 | TSN-2 | 10 | 85 | 71771 | 0.85 | 0.71…1.02 | 100.0 % | 1.0 | 0.032 / 0.033 | 0.134 | 6/10 |
 | overall | 20 | 178 | 143424 | 0.89 | 0.79…1.01 | 100.0 % | 1.0 | 0.032 / 0.033 | 0.133 | 11/20 |
 <!-- END MULTI_SEED -->
+<!-- BEGIN ETT -->
+## Real-data check (ETT)
+
+`mltwin.ett_check` on the ETDataset (ETT-small, ETDataset (Zhou et al., Informer, AAAI 2021), ETT-small), generated 2026-12-18 17:49:33 UTC; injected fan-failure signatures: 20.
+
+The ETDataset has no ambient temperature, fan status, tap position or rated current, so theta_a is a constant 20 degC (and, as a sensitivity run, a seasonal sine), fans are taken as always on and K is a load factor normalised by the 99th percentile of |HUFL| in unknown units. The test part carries no labels, so every alarm run is counted as a false alarm and the rate is an upper bound. FIT is expected to be far wider than on the synthetic plant (real sensor and model error, wrong physics constants, missing ambient); that is the point of the check: it shows what to expect on the plant's own archive. Because the real-data FIT is wide (tens of degC), the injected +5 degC fan-failure signature can sit below it and not raise the level, so the injected recall here is low by construction and is **not** a verdict on detection: on real data the false-alarm rate and the width of FIT are the numbers to watch, and a real fault must exceed the plant's own noise to alarm.
+
+### ETTh1 (17420 rows, 2016-07-01 00:00:00+00:00 .. 2018-06-26 19:00:00+00:00)
+
+| theta_a | fit mode | MAE, degC | FIT, degC | alarm runs /month (upper bound) | injected recall | injected delay mean, h |
+| --- | --- | --- | --- | --- | --- | --- |
+| const | spec | 8.039 | 16.897 | 1.93 | 0 % | - |
+| const | calibrated | 8.039 | 17.516 | 1.38 | 0 % | - |
+| seasonal | spec | 7.933 | 16.237 | 3.86 | 0 % | - |
+| seasonal | calibrated | 7.933 | 16.237 | 3.86 | 0 % | - |
+
+### ETTh2 (17420 rows, 2016-07-01 00:00:00+00:00 .. 2018-06-26 19:00:00+00:00)
+
+| theta_a | fit mode | MAE, degC | FIT, degC | alarm runs /month (upper bound) | injected recall | injected delay mean, h |
+| --- | --- | --- | --- | --- | --- | --- |
+| const | spec | 4.957 | 16.403 | 1.93 | 0 % | - |
+| const | calibrated | 4.957 | 16.712 | 1.65 | 0 % | - |
+| seasonal | spec | 4.972 | 16.407 | 1.65 | 0 % | - |
+| seasonal | calibrated | 4.972 | 16.653 | 1.65 | 0 % | - |
+<!-- END ETT -->
