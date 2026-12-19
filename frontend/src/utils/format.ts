@@ -7,20 +7,35 @@ dayjs.locale('ru');
 
 export { dayjs };
 
-/** Local display of an ISO/epoch timestamp. */
+export function moscowTime(value?: dayjs.ConfigType) {
+  return dayjs.utc(value).utcOffset(3);
+}
+
+// DatePicker exposes wall-clock fields in the browser's zone.
+export function pickerTime(value?: dayjs.ConfigType) {
+  return dayjs(moscowTime(value).format('YYYY-MM-DDTHH:mm:ss.SSS'));
+}
+
+export function fromPicker(value: dayjs.Dayjs) {
+  return dayjs.utc(value.format('YYYY-MM-DDTHH:mm:ss.SSS') + '+03:00');
+}
+
+function timestamp(v: unknown) {
+  return moscowTime(typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : String(v));
+}
+
 export function fmtTs(v: unknown, withSeconds = false): string {
   if (v === null || v === undefined || v === '') return '—';
-  const d = typeof v === 'number' ? dayjs(v < 1e12 ? v * 1000 : v) : dayjs(String(v));
+  const d = timestamp(v);
   if (!d.isValid()) return String(v);
   return d.format(withSeconds ? 'DD.MM.YYYY HH:mm:ss' : 'DD.MM.YYYY HH:mm');
 }
 
-/** Model-time stamps are shown in UTC (model clock), marked with "UTC". */
-export function fmtUtc(v: unknown): string {
+export function fmtMsk(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
-  const d = dayjs.utc(typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : String(v));
+  const d = timestamp(v);
   if (!d.isValid()) return String(v);
-  return d.format('DD.MM.YYYY HH:mm') + ' UTC';
+  return d.format('DD.MM.YYYY HH:mm') + ' МСК';
 }
 
 export function fmtDate(v: unknown): string {

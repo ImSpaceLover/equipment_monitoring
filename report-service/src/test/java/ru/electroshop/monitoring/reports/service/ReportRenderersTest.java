@@ -27,6 +27,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReportRenderersTest {
+    @Test
+    void displaysMoscowTimeAcrossMidnight() {
+        assertEquals("01.01.2027 01:15", ReportLayout.dt(Instant.parse("2026-12-31T22:15:00Z")));
+    }
 
     static ReportContent sample() {
         LocalDate d = LocalDate.of(2026, 7, 10);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Col, DatePicker, Divider, Form, Input, InputNumber, Modal, Row, Select, Typography } from 'antd';
 import { Instrument, Protocol, ProtocolBody, ScheduleItem, TestParam, TestType, testsApi } from '../../api/endpoints';
-import { dayjs, fmtDate } from '../../utils/format';
+import { dayjs, pickerTime, fromPicker, fmtDate } from '../../utils/format';
 import { eqLabel, labLabel, paramName, unitLabel } from '../../utils/labels';
 
 interface Props {
@@ -43,7 +43,7 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
     if (!open) return;
     form.resetFields();
     if (!revise) {
-      form.setFieldsValue({ equipmentTestTypeId: preselect ?? undefined, testDate: dayjs() });
+      form.setFieldsValue({ equipmentTestTypeId: preselect ?? undefined, testDate: pickerTime() });
       return;
     }
     const fill = (p: Protocol) => {
@@ -60,12 +60,12 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
       (p.conditions ?? []).forEach((r) => (conditions[r.parameterCode] = r.value));
       form.setFieldsValue({
         equipmentTestTypeId: sRow?.id ?? p.equipmentTestTypeId,
-        testDate: p.testDate ? dayjs(p.testDate) : dayjs(),
+        testDate: p.testDate ? dayjs(p.testDate) : pickerTime(),
         instrumentId: p.instrumentId ?? undefined,
         results,
         conditions,
         sampleNo: p.sample?.sampleNo,
-        takenAt: p.sample?.takenAt ? dayjs(p.sample.takenAt) : undefined,
+        takenAt: p.sample?.takenAt ? pickerTime(p.sample.takenAt) : undefined,
       });
     };
     fill(revise);
@@ -106,7 +106,7 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
     if (tt?.requiresSample && v.sampleNo) {
       body.sample = {
         sampleNo: v.sampleNo,
-        takenAt: (v.takenAt ?? v.testDate).toISOString(),
+        takenAt: fromPicker(v.takenAt ?? v.testDate).toISOString(),
       };
     }
     setSaving(true);
@@ -213,7 +213,7 @@ export default function ProtocolForm({ open, onClose, onSaved, schedule, testTyp
                   </Col>
                   <Col span={12}>
                     <Form.Item name="takenAt" label="Дата и время отбора">
-                      <DatePicker showTime format="DD.MM.YYYY HH:mm" style={{ width: '100%' }} />
+                      <DatePicker showTime format="DD.MM.YYYY HH:mm [МСК]" style={{ width: '100%' }} />
                     </Form.Item>
                   </Col>
                 </Row>

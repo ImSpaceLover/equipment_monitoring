@@ -1,6 +1,6 @@
 // Human-readable names for every code the backend sends. The UI never shows raw codes, table or field names:
 // anything not listed falls back to a prettified string, never to an internal identifier.
-import { dayjs, fmtDate, fmtNum, fmtTs, fmtUtc } from './format';
+import { moscowTime, fmtDate, fmtNum, fmtTs, fmtMsk } from './format';
 
 /** Equipment code -> display name: TSN-1 -> ТСН-1 (codes stay unchanged in data and API calls). */
 export function eqLabel(code: unknown): string {
@@ -281,8 +281,8 @@ export function modelVersionLabel(v: unknown): string {
   if (!v) return '—';
   const m = /^v?(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?$/.exec(String(v));
   if (!m) return String(v);
-  const d = dayjs.utc(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? '00'}Z`);
-  return `от ${d.local().format('DD.MM.YYYY HH:mm')}`;
+  const d = moscowTime(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? '00'}Z`);
+  return `от ${d.format('DD.MM.YYYY HH:mm')}`;
 }
 
 /** Способ расчёта порога FIT (ml_model.fit_mode): формула ТЗ или калибровка по целевому числу
@@ -384,7 +384,7 @@ export function fmtField(key: string, v: unknown): string {
   if (typeof v === 'number') return fmtNum(v, Math.abs(v) < 10 ? 3 : 2);
   const s = String(v);
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtDate(s);
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return MODEL_TIME_FIELDS.has(key) ? fmtUtc(s) : fmtTs(s);
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return MODEL_TIME_FIELDS.has(key) ? fmtMsk(s) : fmtTs(s);
   if (/^[A-Z][A-Z0-9_]{2,}$/.test(s)) {
     return PARAMETERS[s]?.name ?? REASONS[s] ?? EVENT_TYPES[s] ?? WO_KINDS[s] ?? TEST_TYPES[s] ?? METHODS[s] ?? humanize(s);
   }

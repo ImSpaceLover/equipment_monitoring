@@ -1,6 +1,6 @@
 import { App, Button, Card, Radio, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { diagApi, Warning } from '../../api/endpoints';
-import { fmtNum, fmtUtc, LEVEL_TAG_COLORS } from '../../utils/format';
+import { fmtNum, fmtMsk, LEVEL_TAG_COLORS } from '../../utils/format';
 import { eqLabel, modelVersionLabel, paramName, statusLabel } from '../../utils/labels';
 
 
@@ -83,8 +83,8 @@ export default function WarningsFeed({
           },
           { title: 'Значение', dataIndex: 'value', align: 'right', render: (v, r) => (r.source === 'ml' ? `ур. ${fmtNum(v, 0)}` : fmtNum(v, 2)) },
           { title: 'Уставка', dataIndex: 'setpoint', align: 'right', render: (v, r) => (r.source === 'ml' ? `ур. ${fmtNum(v, 0)}` : fmtNum(v, 2)) },
-          { title: 'Возникло', dataIndex: 'raisedAt', render: (v, r) => fmtUtc(v ?? r.ts) },
-          { title: 'Выдержка до', dataIndex: 'holdUntil', render: fmtUtc },
+          { title: 'Возникло', dataIndex: 'raisedAt', render: (v, r) => fmtMsk(v ?? r.ts) },
+          { title: 'Выдержка до', dataIndex: 'holdUntil', render: fmtMsk },
           {
             title: 'Статус',
             dataIndex: 'status',

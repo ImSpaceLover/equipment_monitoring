@@ -4,7 +4,7 @@ import { PlayCircleOutlined, StopOutlined } from '@ant-design/icons';
 import { emulatorApi } from '../api/endpoints';
 import { asArray } from '../api/client';
 import { usePolling } from '../hooks/usePolling';
-import { fmtNum, fmtUtc } from '../utils/format';
+import { fmtNum, fmtMsk } from '../utils/format';
 import { diagApi, Warning } from '../api/endpoints';
 import WarningsFeed from './engineer/WarningsFeed';
 import { eqInText, eqLabel, paramName, paramUnit } from '../utils/labels';
@@ -208,10 +208,10 @@ export default function DemoPage() {
         {st ? (
           <>
             <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }} style={{ marginBottom: 12 }}>
-              <Descriptions.Item label="Время модели">{fmtUtc(st.modelTime)}</Descriptions.Item>
+              <Descriptions.Item label="Время модели">{fmtMsk(st.modelTime)}</Descriptions.Item>
               <Descriptions.Item label="Ускорение">×{st.timeScale ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="Демонстрационный режим">{st.demoMode ? 'да' : 'нет'}</Descriptions.Item>
-              <Descriptions.Item label="Начало модели">{fmtUtc(st.modelStart)}</Descriptions.Item>
+              <Descriptions.Item label="Начало модели">{fmtMsk(st.modelStart)}</Descriptions.Item>
             </Descriptions>
             <Row gutter={16}>
               {Object.entries(tsnState).map(([code, s]) => (
@@ -230,7 +230,7 @@ export default function DemoPage() {
                       <Descriptions.Item label="Коэффициент нагрузки K">{fmtNum(s.K, 3)}</Descriptions.Item>
                       <Descriptions.Item label="Истинная температура верхних слоёв масла">{fmtNum(s.topOilTrue, 2)} °C</Descriptions.Item>
                       <Descriptions.Item label="Температура наиболее нагретой точки θh">{fmtNum(s.thetaH, 2)} °C</Descriptions.Item>
-                      <Descriptions.Item label="Метка времени источника">{fmtUtc(s.sourceTimestamp)}</Descriptions.Item>
+                      <Descriptions.Item label="Метка времени источника">{fmtMsk(s.sourceTimestamp)}</Descriptions.Item>
                       <Descriptions.Item label="Активные сценарии">
                         {(s.activeScenarios ?? []).length
                           ? (s.activeScenarios ?? []).map((a) => <Tag color="red" key={a}>{scenarioTitle(a)}</Tag>)

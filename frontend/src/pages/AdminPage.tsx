@@ -4,7 +4,7 @@ import { CloudDownloadOutlined, DatabaseOutlined, PlusOutlined, ReloadOutlined }
 import type { Dayjs } from 'dayjs';
 import { AuditEntry, authApi, Backup, Role, User } from '../api/endpoints';
 import { usePolling } from '../hooks/usePolling';
-import { dayjs, fmtNum, fmtTs } from '../utils/format';
+import { dayjs, fromPicker, fmtNum, fmtTs } from '../utils/format';
 import {
   AUDIT_ACTIONS,
   auditActionLabel,
@@ -222,8 +222,8 @@ function AuditTab() {
   const audit = usePolling(
     () =>
       authApi.audit({
-        from: filters.range?.[0]?.toISOString(),
-        to: filters.range?.[1]?.toISOString(),
+        from: filters.range?.[0] ? fromPicker(filters.range[0]).toISOString() : undefined,
+        to: filters.range?.[1] ? fromPicker(filters.range[1]).toISOString() : undefined,
         user: filters.user || undefined,
         action: filters.action || undefined,
         page: page - 1,
@@ -245,7 +245,7 @@ function AuditTab() {
         }}
       >
         <Form.Item name="range" label="Период">
-          <DatePicker.RangePicker showTime format="DD.MM.YYYY HH:mm" />
+          <DatePicker.RangePicker showTime format="DD.MM.YYYY HH:mm [МСК]" />
         </Form.Item>
         <Form.Item name="user" label="Логин">
           <Input allowClear style={{ width: 140 }} />

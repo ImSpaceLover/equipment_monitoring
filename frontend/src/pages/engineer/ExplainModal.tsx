@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, DatePicker, Descriptions, Empty, Modal, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { diagApi } from '../../api/endpoints';
-import { dayjs, fmtNum, fmtUtc } from '../../utils/format';
+import { pickerTime, fromPicker, fmtNum, fmtMsk } from '../../utils/format';
 import { eqLabel, paramName, paramUnit, reasonLabel, sourceLabel, statusLabel } from '../../utils/labels';
 import CalcSteps from './CalcSteps';
 
@@ -100,7 +100,7 @@ export default function ExplainModal({ code, ts, onClose }: { code: string | nul
 
   useEffect(() => {
     if (!code) return;
-    setAt(ts ? dayjs.utc(ts) : null);
+    setAt(ts ? pickerTime(ts) : null);
     void load(ts ?? undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, ts]);
@@ -118,16 +118,16 @@ export default function ExplainModal({ code, ts, onClose }: { code: string | nul
       width={1000}
     >
       <Space wrap style={{ marginBottom: 12 }}>
-        <span>Момент расчёта (время модели, UTC):</span>
+        <span>Момент расчёта (время модели, МСК):</span>
         <DatePicker
           showTime={{ format: 'HH:mm' }}
-          format="DD.MM.YYYY HH:mm"
+          format="DD.MM.YYYY HH:mm [МСК]"
           value={at}
-          onChange={(v) => setAt(v ? dayjs.utc(v.format('YYYY-MM-DDTHH:mm:00') + 'Z') : null)}
+          onChange={(v) => setAt(v ? v.startOf('minute') : null)}
           placeholder="последний расчёт"
           allowClear
         />
-        <Button onClick={() => load(at ? at.toISOString() : undefined)}>Показать</Button>
+        <Button onClick={() => load(at ? fromPicker(at).toISOString() : undefined)}>Показать</Button>
       </Space>
       {error && <Alert type="error" message={error} showIcon />}
       <Spin spinning={loading}>
@@ -136,7 +136,7 @@ export default function ExplainModal({ code, ts, onClose }: { code: string | nul
           <>
             <Descriptions size="small" bordered column={{ xs: 1, md: 2 }} style={{ marginBottom: 12 }}>
               <Descriptions.Item label="ТСН">{eqLabel(data.equipmentId)}</Descriptions.Item>
-              <Descriptions.Item label="Момент (время модели)">{fmtUtc(data.ts)}</Descriptions.Item>
+              <Descriptions.Item label="Момент (время модели)">{fmtMsk(data.ts)}</Descriptions.Item>
               <Descriptions.Item label="Метод">{String(method.name ?? '—')}</Descriptions.Item>
               <Descriptions.Item label="Источник">{sourceLabel(data.source)}</Descriptions.Item>
               <Descriptions.Item label="Нормативный документ" span={2}>

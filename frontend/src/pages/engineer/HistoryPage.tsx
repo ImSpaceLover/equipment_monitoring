@@ -35,7 +35,7 @@ import {
 } from '../../api/endpoints';
 import { usePolling } from '../../hooks/usePolling';
 import TimeChart from '../../components/TimeChart';
-import { dayjs, fmtDate, fmtNum, fmtTs, fmtUtc, LEVEL_TAG_COLORS } from '../../utils/format';
+import { moscowTime, pickerTime, fromPicker, fmtDate, fmtNum, fmtTs, fmtMsk, LEVEL_TAG_COLORS } from '../../utils/format';
 import {
   eqInText,
   eqLabel,
@@ -94,11 +94,11 @@ export default function HistoryPage() {
   const extent = usePolling(() => diagApi.extent(code).catch(() => null as DataExtent | null), null, [code]);
   const ext = extent.data;
 
-  // the period in model time (UTC)
+  // the period in model time (МСК)
   const range = useMemo<Range | null>(() => {
     if (!ext?.to) return null;
-    const end = dayjs.utc(ext.to);
-    const start = ext.from ? dayjs.utc(ext.from) : end.subtract(24, 'hour');
+    const end = moscowTime(ext.to);
+    const start = ext.from ? moscowTime(ext.from) : end.subtract(24, 'hour');
     if (preset === 'custom' && custom) return custom;
     const h = PRESET_HOURS[preset];
     if (h) {
@@ -193,14 +193,13 @@ export default function HistoryPage() {
             }}
           />
           <DatePicker.RangePicker
-            aria-label="Период, время модели UTC"
+            aria-label="Период, время модели МСК"
             showTime={{ format: 'HH:mm' }}
-            format="DD.MM.YYYY HH:mm"
-            value={range ? [dayjs(range[0].format('YYYY-MM-DDTHH:mm')), dayjs(range[1].format('YYYY-MM-DDTHH:mm'))] : null}
+            format="DD.MM.YYYY HH:mm [МСК]"
+            value={range ? [pickerTime(range[0]), pickerTime(range[1])] : null}
             onChange={(v) => {
               if (v && v[0] && v[1]) {
-                // the picker shows local wall time: read the digits as UTC model time
-                setCustom([dayjs.utc(v[0].format('YYYY-MM-DDTHH:mm')), dayjs.utc(v[1].format('YYYY-MM-DDTHH:mm'))]);
+                setCustom([fromPicker(v[0]), fromPicker(v[1])]);
                 setPreset('custom');
               }
             }}
@@ -209,8 +208,8 @@ export default function HistoryPage() {
         </Space>
         <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
           {eq ? `${eqLabel(eq.code)} — ${eq.name ?? ''}. ` : ''}
-          Данные расчёта хранятся с {fmtUtc(ext?.from)} по {fmtUtc(ext?.to)} (время модели, UTC)
-          {ext?.mlFrom ? `; прогноз ML — с ${fmtUtc(ext.mlFrom)}` : ''}.
+          Данные расчёта хранятся с {fmtMsk(ext?.from)} по {fmtMsk(ext?.to)} (время модели, МСК)
+          {ext?.mlFrom ? `; прогноз ML — с ${fmtMsk(ext.mlFrom)}` : ''}.
         </Typography.Paragraph>
         {!extent.loading && !ext?.to && (
           <Alert type="info" showIcon message="По этому ТСН ещё нет рассчитанных данных" />
@@ -222,7 +221,7 @@ export default function HistoryPage() {
               value={maxH ? fmtNum(maxH[1], 1) : '—'}
               suffix={maxH ? '°C' : undefined}
             />
-            {maxH && <Typography.Text type="secondary">{fmtUtc(maxH[0])}</Typography.Text>}
+            {maxH && <Typography.Text type="secondary">{fmtMsk(maxH[0])}</Typography.Text>}
           </Col>
           <Col xs={12} md={6}>
             <Statistic
@@ -230,7 +229,7 @@ export default function HistoryPage() {
               value={maxOil ? fmtNum(maxOil[1], 1) : '—'}
               suffix={maxOil ? '°C' : undefined}
             />
-            {maxOil && <Typography.Text type="secondary">{fmtUtc(maxOil[0])}</Typography.Text>}
+            {maxOil && <Typography.Text type="secondary">{fmtMsk(maxOil[0])}</Typography.Text>}
           </Col>
           <Col xs={12} md={6}>
             <Statistic title="Предупреждений за период" value={ws.length} />
@@ -312,7 +311,7 @@ export default function HistoryPage() {
                   scroll={{ x: 800 }}
                   pagination={{ pageSize: 20, showSizeChanger: false }}
                   columns={[
-                    { title: 'Возникло (модель, UTC)', dataIndex: 'raisedAt', render: (v) => fmtUtc(v) },
+                    { title: 'Возникло (модель, МСК)', dataIndex: 'raisedAt', render: (v) => fmtMsk(v) },
                     {
                       title: 'Уровень',
                       dataIndex: 'level',
@@ -342,7 +341,7 @@ export default function HistoryPage() {
                   scroll={{ x: 600 }}
                   pagination={{ pageSize: 20, showSizeChanger: false }}
                   columns={[
-                    { title: 'Время (модель, UTC)', dataIndex: 'ts', render: (v) => fmtUtc(v) },
+                    { title: 'Время (модель, МСК)', dataIndex: 'ts', render: (v) => fmtMsk(v) },
                     {
                       title: 'Событие',
                       render: (_, r) => r.eventTypeName ?? EVENT_TYPES[r.eventType ?? ''] ?? r.eventType ?? '—',

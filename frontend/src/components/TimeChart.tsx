@@ -13,7 +13,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, MarkLineComponent, CanvasRenderer]);
 import { useMemo } from 'react';
 import { SeriesPoint } from '../api/endpoints';
-import { dayjs, PARAM_NAMES } from '../utils/format';
+import { moscowTime, fmtMsk, PARAM_NAMES } from '../utils/format';
 
 export interface ChartSeries {
   key: string;
@@ -25,7 +25,7 @@ export interface ChartSeries {
   step?: boolean;
 }
 
-/** Line chart over time (model time shown in UTC). */
+/** Line chart over time (model time shown in Moscow time). */
 export default function TimeChart({
   series,
   height = 320,
@@ -50,10 +50,11 @@ export default function TimeChart({
       grid: { left: 50, right: yNames.length > 1 ? 60 : 20, top: 36, bottom: 56 },
       xAxis: {
         type: 'time',
-        axisLabel: { formatter: (v: number) => dayjs.utc(v).format('DD.MM HH:mm') },
+        axisPointer: { label: { formatter: ({ value }: { value: number }) => fmtMsk(value) } },
+        axisLabel: { formatter: (v: number) => moscowTime(v).format('DD.MM HH:mm') },
       },
       yAxis: yNames.map((n, i) => ({ type: 'value', name: n, scale: true, position: i === 0 ? 'left' : 'right', splitLine: { show: i === 0 } })),
-      dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8 }],
+      dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8, labelFormatter: (v: number) => fmtMsk(v) }],
       series: series.map((s, idx) => ({
         name: s.name ?? PARAM_NAMES[s.key] ?? s.key,
         type: 'line',

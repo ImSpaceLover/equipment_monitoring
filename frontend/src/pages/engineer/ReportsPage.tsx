@@ -20,7 +20,7 @@ import { FileWordOutlined, FilePdfOutlined, PlusOutlined, ReloadOutlined } from 
 import { collectorApi, diagApi, Report, reportsApi, ScheduleItem, testsApi, WorkOrder } from '../../api/endpoints';
 import { usePolling } from '../../hooks/usePolling';
 import ReportPreview from '../../components/ReportPreview';
-import { dayjs, fmtDate, fmtTs } from '../../utils/format';
+import { dayjs, pickerTime, fromPicker, fmtDate, fmtTs } from '../../utils/format';
 import { eqLabel } from '../../utils/labels';
 
 const REPORT_STATUS: Record<string, { color: string; text: string }> = {
@@ -67,22 +67,18 @@ export default function ReportsPage() {
     const v = await form.validateFields();
     setCreating(true);
     try {
-      const body = {
-        periodFrom: v.period?.[0]?.toISOString(),
-        periodTo: v.period?.[1]?.toISOString(),
-        equipment: v.equipment,
-        lastModelDay: !!v.lastModelDay,
-      };
-      if (!v.lastModelDay && (!body.periodFrom || !body.periodTo)) {
+      if (!v.lastModelDay && (!v.period?.[0] || !v.period?.[1])) {
         message.error('Укажите период');
         return;
       }
-      if (v.lastModelDay) {
-        // backend computes the period from the latest model data; pass wall period as a fallback
-        body.periodFrom ??= dayjs().subtract(1, 'day').toISOString();
-        body.periodTo ??= dayjs().toISOString();
-      }
-      await reportsApi.create(body);
+      // The backend derives the last model day when requested.
+      const now = dayjs();
+      await reportsApi.create({
+        periodFrom: (v.period?.[0] ? fromPicker(v.period[0]) : now.subtract(1, 'day')).toISOString(),
+        periodTo: (v.period?.[1] ? fromPicker(v.period[1]) : now).toISOString(),
+        equipment: v.equipment,
+        lastModelDay: !!v.lastModelDay,
+      });
       message.success('Проект отчёта сформирован');
       setCreateOpen(false);
       void reports.reload();
@@ -138,7 +134,7 @@ export default function ReportsPage() {
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => {
-                form.setFieldsValue({ equipment: codes, lastModelDay: true, period: [dayjs().subtract(1, 'day'), dayjs()] });
+                form.setFieldsValue({ equipment: codes, lastModelDay: true, period: [pickerTime().subtract(1, 'day'), pickerTime()] });
                 setCreateOpen(true);
               }}
             >
@@ -273,7 +269,7 @@ export default function ReportsPage() {
             <Checkbox>Последние сутки модельного времени (демо-режим)</Checkbox>
           </Form.Item>
           <Form.Item name="period" label="Период (реальное время)">
-            <DatePicker.RangePicker showTime format="DD.MM.YYYY HH:mm" style={{ width: '100%' }} />
+            <DatePicker.RangePicker showTime format="DD.MM.YYYY HH:mm [МСК]" style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>

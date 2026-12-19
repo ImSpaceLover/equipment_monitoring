@@ -141,7 +141,7 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     model-time sections use the latest model day in `calc_value`. Every section states its time base.
 46. Recommendations: warning level >= 3 -> extra tests of all test types of the unit; ML warning -> check the
     cooling system; overdue tests -> carry them out; otherwise normal operation.
-47. PDF and DOCX share one A4 landscape layout, timestamps in UTC; PDF embeds DejaVu Sans from the classpath.
+47. PDF and DOCX share one A4 landscape layout, timestamps in Moscow time (UTC+3); PDF embeds DejaVu Sans from the classpath.
 48. api-gateway accepts WebSocket upgrades from any Origin (`WS_ALLOWED_ORIGIN_PATTERNS`, default `*`): `/ws` is
     authenticated by the JWT in `?token=`, never by a cookie, so a foreign page cannot open it with the user's
     rights. Spring Cloud Gateway otherwise allows only the same origin, which breaks the UI behind nginx (Host

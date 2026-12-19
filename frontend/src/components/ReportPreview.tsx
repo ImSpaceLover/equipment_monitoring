@@ -1,7 +1,7 @@
 // On-screen preview of a condition report: the same sections as the PDF/DOCX, with readable names.
 import { Descriptions, Empty, Table, Tag, Typography } from 'antd';
 import JsonView from './JsonView';
-import { fmtDate, fmtNum, fmtTs, fmtUtc, LEVEL_TAG_COLORS } from '../utils/format';
+import { fmtDate, fmtNum, fmtTs, fmtMsk, LEVEL_TAG_COLORS } from '../utils/format';
 import { eqLabel, fmtField, paramName, sourceLabel, statusLabel, woKindLabel } from '../utils/labels';
 
 type Rec = Record<string, unknown>;
@@ -61,7 +61,7 @@ export default function ReportPreview({ data }: { data: Rec }) {
               title: 'Макс. θh, °C',
               align: 'right',
               render: (_, r) => (
-                <span title={r.maxThetaHAt ? `в ${fmtUtc(r.maxThetaHAt)}` : undefined}>{fmtNum(r.maxThetaH, 1)}</span>
+                <span title={r.maxThetaHAt ? `в ${fmtMsk(r.maxThetaHAt)}` : undefined}>{fmtNum(r.maxThetaH, 1)}</span>
               ),
             },
             { title: 'Износ за период, мин', align: 'right', render: (_, r) => fmtNum(r.wearMin, 1) },
@@ -99,7 +99,7 @@ export default function ReportPreview({ data }: { data: Rec }) {
               { title: 'Параметр', render: (_, r) => String(r.parameterName ?? paramName(r.parameterCode)) },
               { title: 'Значение', align: 'right', render: (_, r) => fmtNum(r.value, 2) },
               { title: 'Уставка', align: 'right', render: (_, r) => fmtNum(r.setpoint, 2) },
-              { title: 'Возникло', render: (_, r) => fmtUtc(r.raisedAt) },
+              { title: 'Возникло', render: (_, r) => fmtMsk(r.raisedAt) },
               { title: 'Статус', render: (_, r) => statusLabel('warning', r.status).text },
             ]}
           />

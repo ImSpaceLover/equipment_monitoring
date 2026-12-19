@@ -5,7 +5,7 @@ import { diagApi, EquipmentState, MlPoint, SeriesPoint, ThermalHistory, Warning 
 import { useTopic } from '../../hooks/useTopic';
 import { usePolling } from '../../hooks/usePolling';
 import TimeChart, { ChartSeries } from '../../components/TimeChart';
-import { dayjs, fmtUtc } from '../../utils/format';
+import { pickerTime, fromPicker, fmtMsk } from '../../utils/format';
 import { MlExplainerPanel } from '../../components/MlExplainer';
 import TsnCard from './TsnCard';
 import WarningsFeed from './WarningsFeed';
@@ -241,7 +241,7 @@ export default function EngineerPage() {
     if (!selected || !range) return;
     setPeriodLoading(true);
     try {
-      setPeriod(await diagApi.thermalHistory(selected, { from: range[0].toISOString(), to: range[1].toISOString() }));
+      setPeriod(await diagApi.thermalHistory(selected, { from: fromPicker(range[0]).toISOString(), to: fromPicker(range[1]).toISOString() }));
     } finally {
       setPeriodLoading(false);
     }
@@ -251,7 +251,7 @@ export default function EngineerPage() {
   useEffect(() => {
     if (range) return;
     const eq = equipment.find((e) => e.code === selected);
-    const end = history?.to ? dayjs(history.to) : eq?.ts ? dayjs(eq.ts) : null;
+    const end = history?.to ? pickerTime(history.to) : eq?.ts ? pickerTime(eq.ts) : null;
     if (end?.isValid()) setRange([end.subtract(7, 'day'), end]);
   }, [history, equipment, selected, range]);
 
@@ -304,7 +304,7 @@ export default function EngineerPage() {
         }
         extra={
           <Typography.Text type="secondary">
-            последние 24 ч данных{history?.to ? ` до ${fmtUtc(history.to)}` : sel?.ts ? ` до ${fmtUtc(sel.ts)}` : ''} · время модели
+            последние 24 ч данных{history?.to ? ` до ${fmtMsk(history.to)}` : sel?.ts ? ` до ${fmtMsk(sel.ts)}` : ''} · время модели
           </Typography.Text>
         }
       >
@@ -352,7 +352,7 @@ export default function EngineerPage() {
                   <Space style={{ marginBottom: 12 }} wrap>
                     <DatePicker.RangePicker
                       showTime
-                      format="DD.MM.YYYY HH:mm"
+                      format="DD.MM.YYYY HH:mm [МСК]"
                       value={range}
                       onChange={(v) => setRange(v && v[0] && v[1] ? [v[0], v[1]] : null)}
                     />

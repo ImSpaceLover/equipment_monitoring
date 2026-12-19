@@ -24,7 +24,7 @@ import java.util.Map;
 /** Format-neutral layout of a report (title, paragraphs, tables) shared by the PDF and DOCX renderers. */
 public final class ReportLayout {
     private static final DateTimeFormatter D = DateTimeFormatter.ofPattern("dd.MM.yyyy");
-    private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneOffset.ofHours(3));
     private static final Map<String, String> REPORT_STATUS = Map.of("draft", "черновик", "approved", "утверждён");
     private static final Map<String, String> PROTOCOL_STATUS = Map.of("draft", "черновик", "needs_fix",
             "требует исправления", "approved", "утверждён", "on_signing", "на подписании", "signed", "подписан");
@@ -72,7 +72,7 @@ public final class ReportLayout {
         b.add(new Para("Период по календарному времени (сбои ИС, протоколы испытаний, график, задания на ТО): "
                 + d(c.periodFrom()) + " - " + d(c.periodTo()) + ".", false));
         b.add(new Para("Время модели - время эмулятора АСУ ТП (в демо-режиме идёт в 60 раз быстрее). "
-                + "Все отметки времени указаны в UTC. Сформирован " + dt(c.generatedAt()) + ".", true));
+                + "Все отметки времени указаны по Москве (UTC+3). Сформирован " + dt(c.generatedAt()) + ".", true));
 
         b.add(new Heading("1. Сводка по оборудованию (время модели)"));
         List<List<String>> rows = new ArrayList<>();

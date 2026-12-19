@@ -2,7 +2,7 @@ import { MlInfo } from '../../components/MlExplainer';
 import { Button, Card, Col, Progress, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
 import { CalculatorOutlined } from '@ant-design/icons';
 import { EquipmentState } from '../../api/endpoints';
-import { fmtNum, fmtUtc, LEVEL_COLORS, LEVEL_TAG_COLORS } from '../../utils/format';
+import { fmtNum, fmtMsk, LEVEL_COLORS, LEVEL_TAG_COLORS } from '../../utils/format';
 import { eqLabel, modelVersionLabel, reasonLabel } from '../../utils/labels';
 
 export default function TsnCard({
@@ -118,7 +118,7 @@ export default function TsnCard({
         </Col>
         <Col span={24}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Расчёт на {fmtUtc(eq.ts)} (время модели){eq.ml?.modelVersion ? ` · ML-модель ${modelVersionLabel(eq.ml.modelVersion)}` : ''}
+            Расчёт на {fmtMsk(eq.ts)} (время модели){eq.ml?.modelVersion ? ` · ML-модель ${modelVersionLabel(eq.ml.modelVersion)}` : ''}
           </Typography.Text>
         </Col>
       </Row>
