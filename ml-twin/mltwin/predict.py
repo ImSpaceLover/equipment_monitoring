@@ -13,7 +13,7 @@ from the current and 3 lagged hours; ml-twin retrains them at start-up (api.Serv
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -57,7 +57,11 @@ def physics_prior(X: pd.DataFrame, c_on: ThermalConstants = ONAF, c_off: Thermal
 @dataclass
 class HybridTopOilModel:
     regressor: Any
-    features: list[str] = field(default_factory=lambda: list(FEATURES))
+    features: list[str] | None = None   # None: FEATURES (the training default)
+
+    def __post_init__(self) -> None:
+        if self.features is None:
+            self.features = list(FEATURES)
 
     def _design(self, X: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
         D = X[self.features].copy()

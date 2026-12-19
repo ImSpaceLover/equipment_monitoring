@@ -1,0 +1,232 @@
+{
+  "generated_at": "2026-12-18 17:49:33 UTC",
+  "dataset": "ETDataset (Zhou et al., Informer, AAAI 2021), ETT-small",
+  "fit_mode": "both",
+  "inject": 20,
+  "inject_seed": 42,
+  "caveats": "The ETDataset has no ambient temperature, fan status, tap position or rated current, so theta_a is a constant 20 degC (and, as a sensitivity run, a seasonal sine), fans are taken as always on and K is a load factor normalised by the 99th percentile of |HUFL| in unknown units. The test part carries no labels, so every alarm run is counted as a false alarm and the rate is an upper bound. FIT is expected to be far wider than on the synthetic plant (real sensor and model error, wrong physics constants, missing ambient); that is the point of the check: it shows what to expect on the plant's own archive. Because the real-data FIT is wide (tens of degC), the injected +5 degC fan-failure signature can sit below it and not raise the level, so the injected recall here is low by construction and is **not** a verdict on detection: on real data the false-alarm rate and the width of FIT are the numbers to watch, and a real fault must exceed the plant's own noise to alarm.",
+  "files": {
+    "ETTh1": {
+      "rows": 17420,
+      "from": "2016-07-01 00:00:00+00:00",
+      "to": "2018-06-26 19:00:00+00:00",
+      "results": [
+        {
+          "tsn": "ETTh1",
+          "theta_a": "const",
+          "fit_mode": "spec",
+          "model_name": "LightGBM",
+          "mae": 8.038505644218164,
+          "fit": 16.89686850785376,
+          "fit_spec": 16.89686850785376,
+          "sigma": 2.968633718993636,
+          "test_hours": 2612,
+          "alarm_runs": 7,
+          "alarm_runs_per_month_upper": 1.9295558958652375,
+          "rows": {
+            "train": 12190,
+            "val": 2613,
+            "test": 2612
+          },
+          "inject": {
+            "n": 20,
+            "episodes": 20,
+            "detected": 0,
+            "recall": 0.0,
+            "delay_mean_h": null,
+            "delay_max_h": null
+          }
+        },
+        {
+          "tsn": "ETTh1",
+          "theta_a": "const",
+          "fit_mode": "calibrated",
+          "model_name": "LightGBM",
+          "mae": 8.038505644218164,
+          "fit": 17.516447980954066,
+          "fit_spec": 16.89686850785376,
+          "sigma": 2.968633718993636,
+          "test_hours": 2612,
+          "alarm_runs": 5,
+          "alarm_runs_per_month_upper": 1.3782542113323124,
+          "rows": {
+            "train": 12190,
+            "val": 2613,
+            "test": 2612
+          },
+          "inject": {
+            "n": 20,
+            "episodes": 20,
+            "detected": 0,
+            "recall": 0.0,
+            "delay_mean_h": null,
+            "delay_max_h": null
+          }
+        },
+        {
+          "tsn": "ETTh1",
+          "theta_a": "seasonal",
+          "fit_mode": "spec",
+          "model_name": "LightGBM",
+          "mae": 7.933317984500206,
+          "fit": 16.237406307029477,
+          "fit_spec": 16.237406307029477,
+          "sigma": 2.835847278486379,
+          "test_hours": 2612,
+          "alarm_runs": 14,
+          "alarm_runs_per_month_upper": 3.859111791730475,
+          "rows": {
+            "train": 12190,
+            "val": 2613,
+            "test": 2612
+          },
+          "inject": {
+            "n": 20,
+            "episodes": 20,
+            "detected": 0,
+            "recall": 0.0,
+            "delay_mean_h": null,
+            "delay_max_h": null
+          }
+        },
+        {
+          "tsn": "ETTh1",
+          "theta_a": "seasonal",
+          "fit_mode": "calibrated",
+          "model_name": "LightGBM",
+          "mae": 7.933317984500206,
+          "fit": 16.237406307029477,
+          "fit_spec": 16.237406307029477,
+          "sigma": 2.835847278486379,
+          "test_hours": 2612,
+          "alarm_runs": 14,
+          "alarm_runs_per_month_upper": 3.859111791730475,
+          "rows": {
+            "train": 12190,
+            "val": 2613,
+            "test": 2612
+          },
+          "inject": {
+            "n": 20,
+            "episodes": 20,
+            "detected": 0,
+            "recall": 0.0,
+            "delay_mean_h": null,
+            "delay_max_h": null
+          }
+        }
+      ]
+    },
+    "ETTh2": {
+      "rows": 17420,
+      "from": "2016-07-01 00:00:00+00:00",
+      "to": "2018-06-26 19:00:00+00:00",
+      "results": [
+        {
+          "tsn": "ETTh2",
+          "theta_a": "const",
+          "fit_mode": "spec",
+          "model_name": "Ridge",
+          "mae": 4.956814133115211,
+          "fit": 16.403175287468322,
+          "fit_spec": 16.403175287468322,
+          "sigma": 4.969075531949728,
+          "test_hours": 2612,
+          "alarm_runs": 7,
+          "alarm_runs_per_month_upper": 1.9295558958652375,
+          "rows": {
+            "train": 12190,
+            "val": 2613,
+            "test": 2612
+          },
+          "inject": {
+            "n": 20,
+            "episodes": 20,
+            "detected": 0,
+            "recall": 0.0,
+            "delay_mean_h": null,
+            "delay_max_h": null
+          }
+        },
+        {
+          "tsn": "ETTh2",
+          "theta_a": "const",
+          "fit_mode": "calibrated",
+          "model_name": "Ridge",
+          "mae": 4.956814133115211,
+          "fit": 16.712149740626035,
+          "fit_spec": 16.403175287468322,
+          "sigma": 4.969075531949728,
+          "test_hours": 2612,
+          "alarm_runs": 6,
+          "alarm_runs_per_month_upper": 1.653905053598775,
+          "rows": {
+            "train": 12190,
+            "val": 2613,
+            "test": 2612
+          },
+          "inject": {
+            "n": 20,
+            "episodes": 20,
+            "detected": 0,
+            "recall": 0.0,
+            "delay_mean_h": null,
+            "delay_max_h": null
+          }
+        },
+        {
+          "tsn": "ETTh2",
+          "theta_a": "seasonal",
+          "fit_mode": "spec",
+          "model_name": "Ridge",
+          "mae": 4.971694361041111,
+          "fit": 16.407415672179678,
+          "fit_spec": 16.407415672179678,
+          "sigma": 4.971267958309017,
+          "test_hours": 2612,
+          "alarm_runs": 6,
+          "alarm_runs_per_month_upper": 1.653905053598775,
+          "rows": {
+            "train": 12190,
+            "val": 2613,
+            "test": 2612
+          },
+          "inject": {
+            "n": 20,
+            "episodes": 20,
+            "detected": 0,
+            "recall": 0.0,
+            "delay_mean_h": null,
+            "delay_max_h": null
+          }
+        },
+        {
+          "tsn": "ETTh2",
+          "theta_a": "seasonal",
+          "fit_mode": "calibrated",
+          "model_name": "Ridge",
+          "mae": 4.971694361041111,
+          "fit": 16.652624501163245,
+          "fit_spec": 16.407415672179678,
+          "sigma": 4.971267958309017,
+          "test_hours": 2612,
+          "alarm_runs": 6,
+          "alarm_runs_per_month_upper": 1.653905053598775,
+          "rows": {
+            "train": 12190,
+            "val": 2613,
+            "test": 2612
+          },
+          "inject": {
+            "n": 20,
+            "episodes": 20,
+            "detected": 0,
+            "recall": 0.0,
+            "delay_mean_h": null,
+            "delay_max_h": null
+          }
+        }
+      ]
+    }
+  }
+}

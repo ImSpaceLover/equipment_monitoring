@@ -84,7 +84,7 @@ class Database:
         with self.engine.connect() as c:
             rows = c.execute(text(
                 "SELECT m.id, e.code AS equipment_code, m.version, m.train_from, m.train_to, m.fit_threshold, "
-                "m.sigma, m.file_path, m.is_active, me.code AS method_code "
+                "m.sigma, m.file_path, m.is_active, me.code AS method_code, m.fit_mode, m.fit_spec "
                 "FROM ml_model m JOIN equipment e ON e.id = m.equipment_id JOIN method me ON me.id = m.method_id "
                 "WHERE m.is_active ORDER BY e.code, m.id DESC")).mappings().all()
         out, seen = [], set()
@@ -93,14 +93,15 @@ class Database:
                 continue
             seen.add(r["equipment_code"])
             d = dict(r)
-            for k in ("fit_threshold", "sigma"):
+            for k in ("fit_threshold", "sigma", "fit_spec"):
                 d[k] = None if d[k] is None else float(d[k])
             out.append(d)
         return out
 
     def models(self, equipment_code: str | None = None) -> list[dict[str, Any]]:
         q = ("SELECT m.id, e.code AS equipment_code, m.version, m.train_from, m.train_to, m.fit_threshold, "
-             "m.sigma, m.file_path, m.is_active FROM ml_model m JOIN equipment e ON e.id = m.equipment_id ")
+             "m.sigma, m.file_path, m.is_active, m.fit_mode, m.fit_spec "
+             "FROM ml_model m JOIN equipment e ON e.id = m.equipment_id ")
         params: dict[str, Any] = {}
         if equipment_code:
             q += "WHERE e.code = :e "
@@ -110,7 +111,8 @@ class Database:
             return [dict(r) for r in c.execute(text(q), params).mappings().all()]
 
     def register_model(self, equipment_code: str, version: str, train_from: datetime, train_to: datetime,
-                       fit: float, sigma: float, file_path: str) -> int:
+                       fit: float, sigma: float, file_path: str,
+                       fit_mode: str = "spec", fit_spec: float | None = None) -> int:
         """Insert the new active model and deactivate the previous one (one transaction)."""
         eq = self.equipment_id(equipment_code)
         mid = self.method_id("ML_TOPOIL")
@@ -119,9 +121,10 @@ class Database:
                            "AND is_active"), {"e": eq, "m": mid})
             new_id = c.execute(text(
                 "INSERT INTO ml_model (equipment_id, method_id, version, train_from, train_to, fit_threshold, "
-                "sigma, file_path, is_active) VALUES (:e, :m, :v, :f, :t, :fit, :s, :p, true) RETURNING id"),
+                "sigma, file_path, is_active, fit_mode, fit_spec) "
+                "VALUES (:e, :m, :v, :f, :t, :fit, :s, :p, true, :mode, :spec) RETURNING id"),
                 {"e": eq, "m": mid, "v": version, "f": train_from, "t": train_to, "fit": fit, "s": sigma,
-                 "p": file_path}).scalar()
+                 "p": file_path, "mode": fit_mode, "spec": fit_spec}).scalar()
         return int(new_id)
 
     # ---------------------------------------------------------------------------- measurements

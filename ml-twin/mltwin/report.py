@@ -3,6 +3,7 @@
 The report keeps one section per TSN between markers; retraining a TSN rewrites only its section."""
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from datetime import datetime, timezone
@@ -18,6 +19,12 @@ import numpy as np  # noqa: E402
 from . import config  # noqa: E402
 
 REPORT_NAME = "ML_REPORT.md"
+MULTI_SEED_NAME = "ml_multiseed.json"
+MULTI_SEED_BEGIN = "<!-- BEGIN MULTI_SEED -->"
+MULTI_SEED_END = "<!-- END MULTI_SEED -->"
+ETT_NAME = "ml_ett_check.json"
+ETT_BEGIN = "<!-- BEGIN ETT -->"
+ETT_END = "<!-- END ETT -->"
 _lock = threading.Lock()
 
 HEADER = """# ML twin report (ml-twin)
@@ -50,10 +57,14 @@ Method in short:
 * targets: recall >= 90 %, <= 1 false alarm per month, MAE <= 1.5 degC (not met values are marked **NOT MET**).
 
 Known limitations (honest reading of the numbers below):
-* the false-alarm target is **not met**: about 1.2 alarms per month are measurement noise. The synthetic plant
+* the false-alarm target is **not met in the default (spec) mode**: 1.14 alarms per month pooled over 20 runs
+  (90 % CI 1.02-1.28, see «Multi-seed evaluation»); they are measurement noise. The synthetic plant
   follows the same equation as `theta_o_phys`, so the residual is almost only the N(0, 0.3) sensor noise averaged
   per hour (std of E about 0.04 degC); `FIT = mean(|E|) + 4 std(|E|)` of a half-normal |E| lies at about 3.2 sigma
-  of E, and level 1 needs only one hour above FIT, which gives roughly one alarm a month by construction;
+  of E, and level 1 needs only one hour above FIT, which gives roughly one alarm a month by construction.
+  The opt-in calibrated threshold (`ML_FIT_MODE=calibrated`, DECISIONS 60 — a deviation from the spec formula)
+  brings the pooled rate to 0.89 per month (90 % CI 0.79-1.01) with recall 100 % and the same delay, but its
+  upper CI still touches 1.0;
 * overloads now cause only a few alarms a year (before `theta_o_phys`: almost one per overload episode);
 * FIT (about 0.13 degC) reflects synthetic noise only; a model trained on real measurements gets its FIT from the
   real sensor and model errors.
@@ -139,6 +150,27 @@ def section_markdown(m: dict[str, Any]) -> str:
             lines.append("")
     else:
         lines += ["No anomaly set.", ""]
+    # threshold modes (plan step 3): the spec formula vs the calibrated GPD threshold; the detection
+    # table above judges the active mode, this one always shows both
+    by_mode = m.get("detection_by_mode") or {}
+    cal = m.get("fit_calibration") or {}
+    if by_mode and cal:
+        active = m.get("fit_mode") or "spec"
+        lines += ["### Threshold modes", "",
+                  "| Mode | FIT, degC | false alarms /month | recall | mean delay, h |",
+                  "| --- | --- | --- | --- | --- |"]
+        for mode, fit_v in (("spec", m.get("fit_spec")), ("calibrated", cal.get("fit"))):
+            d = by_mode.get(mode) or {}
+            mark = " (active)" if mode == active else ""
+            lines.append(
+                f"| {mode}{mark} | {_f(fit_v)} | {_f(d.get('false_alarms_per_month'), 2)} | "
+                f"{'-' if d.get('recall') is None else format(100 * d['recall'], '.1f') + ' %'} | "
+                f"{'-' if d.get('delay_mean_h') is None else format(d['delay_mean_h'], '.1f')} |")
+        xi_s = (f", xi = {cal['xi']:.3f}, beta = {cal['beta']:.3f}, u = {cal['u']:.3f}"
+                if cal.get("xi") is not None and cal.get("beta") is not None else "")
+        lines += ["", f"Calibrated threshold: GPD peaks over threshold for a target of "
+                      f"{config.TARGET_FA_PER_MONTH:g} false alarms per month, method `{cal.get('method')}`{xi_s}. "
+                      f"It is a deviation from the spec formula and never lower than it.", ""]
     lines += [
         f"![forecast {tsn}](img/ml_{tsn}_forecast.png)",
         "",
@@ -146,6 +178,105 @@ def section_markdown(m: dict[str, Any]) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def multi_seed_markdown(summary: dict[str, Any]) -> str:
+    """The «Multi-seed evaluation» section body from a summary written by ``mltwin.evaluate --json``.
+    ``--fit-mode both`` summaries carry one table per threshold mode."""
+    from .evaluate import _mode_summaries
+    seeds = summary.get("seeds") or []
+    seed_s = f"{seeds[0]}-{seeds[-1]}" if len(seeds) > 1 else (", ".join(str(s) for s in seeds) or "-")
+    lines = [
+        "## Multi-seed evaluation",
+        "",
+        f"`python -m mltwin.evaluate` — {summary.get('days', '?')} days per seed, seeds {seed_s}"
+        + (f", generated {summary['generated_at']}" if summary.get("generated_at") else "")
+        + ". Pooled rate = total false alarms / (clean hours / 720); 90 % CI is the Poisson interval.",
+        "",
+    ]
+    for mode, by, ov in _mode_summaries(summary):
+        if summary.get("fit_mode") == "both":
+            lines += [f"### {mode} threshold", ""]
+        lines += [
+            "| TSN | seeds | false alarms | clean hours | pooled rate /month | 90 % CI | pooled recall | "
+            "mean delay, h | MAE mean / max, °C | FIT mean, °C | seeds with rate ≤ 1.0 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for name, a in list(by.items()) + [("overall", ov)]:
+            lines.append(
+                f"| {name} | {a['seeds']} | {a['false_alarms']} | {a['clean_hours']} | {_f(a['pooled_rate'], 2)} | "
+                f"{_f(a['ci90'][0], 2)}…{_f(a['ci90'][1], 2)} | "
+                f"{'-' if a['pooled_recall'] is None else format(100 * a['pooled_recall'], '.1f') + ' %'} | "
+                f"{'-' if a['delay_mean_h'] is None else format(a['delay_mean_h'], '.1f')} | "
+                f"{'-' if a['mae_mean'] is None else format(a['mae_mean'], '.3f') + ' / ' + format(a['mae_max'], '.3f')} | "
+                f"{'-' if a['fit_mean'] is None else format(a['fit_mean'], '.3f')} | {a['seeds_le_1']}/{a['seeds']} |")
+        lines.append("")
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def multi_seed_section(docs_dir: Path | None = None) -> str:
+    """The multi-seed section between markers when ``docs/ml_multiseed.json`` exists, else empty.
+    A normal training keeps it: it is re-read on every report write, never dropped by accident."""
+    p = (docs_dir or config.docs_dir()) / MULTI_SEED_NAME
+    if not p.is_file():
+        return ""
+    import json
+    try:
+        summary = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        log = logging.getLogger(__name__)
+        log.warning("cannot read %s: %s", p, e)
+        return ""
+    return f"{MULTI_SEED_BEGIN}\n{multi_seed_markdown(summary)}{MULTI_SEED_END}\n"
+
+
+def ett_markdown(summary: dict[str, Any]) -> str:
+    """The «Real-data check (ETT)» section body from ``docs/ml_ett_check.json`` (plan step 4)."""
+    lines = [
+        "## Real-data check (ETT)",
+        "",
+        f"`mltwin.ett_check` on the ETDataset (ETT-small, {summary.get('dataset', '')}), "
+        + (f"generated {summary['generated_at']}" if summary.get("generated_at") else "")
+        + f"; injected fan-failure signatures: {summary.get('inject', 0)}.",
+        "",
+        summary.get("caveats", ""),
+        "",
+    ]
+    for name, f in (summary.get("files") or {}).items():
+        lines += [f"### {name} ({f.get('rows', '?')} rows, {f.get('from', '?')} .. {f.get('to', '?')})", ""]
+        rows = f.get("results") or []
+        if not rows:
+            continue
+        lines += [
+            "| theta_a | fit mode | MAE, degC | FIT, degC | alarm runs /month (upper bound) | "
+            "injected recall | injected delay mean, h |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for r in rows:
+            inj = r.get("inject") or {}
+            rec = "-" if inj.get("recall") is None else f"{100 * inj['recall']:.0f} %"
+            dly = "-" if inj.get("delay_mean_h") is None else f"{inj['delay_mean_h']:.1f}"
+            rate = "-" if r.get("alarm_runs_per_month_upper") is None else f"{r['alarm_runs_per_month_upper']:.2f}"
+            lines.append(f"| {r.get('theta_a')} | {r.get('fit_mode')} | {r.get('mae', float('nan')):.3f} | "
+                         f"{r.get('fit', float('nan')):.3f} | {rate} | {rec} | {dly} |")
+        lines.append("")
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def ett_section(docs_dir: Path | None = None) -> str:
+    """The ETT section between markers when ``docs/ml_ett_check.json`` exists, else empty. Re-read on every
+    report write like the multi-seed section, so a normal training keeps it."""
+    p = (docs_dir or config.docs_dir()) / ETT_NAME
+    if not p.is_file():
+        return ""
+    import json
+    try:
+        summary = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        log = logging.getLogger(__name__)
+        log.warning("cannot read %s: %s", p, e)
+        return ""
+    return f"{ETT_BEGIN}\n{ett_markdown(summary)}{ETT_END}\n"
 
 
 def plot(res: dict[str, Any], docs_dir: Path | None = None) -> list[Path]:
@@ -212,6 +343,14 @@ def write_report(res: dict[str, Any], docs_dir: Path | None = None) -> Path:
         blocks = {t: re.search(rf"<!-- BEGIN {re.escape(t)} -->.*?<!-- END {re.escape(t)} -->\n?", text, re.S).group(0)
                   for t in secs}
         text = HEADER.rstrip("\n") + "\n\n" + "\n".join(b.rstrip("\n") + "\n" for _, b in sorted(blocks.items()))
+        # the multi-seed and ETT sections live behind the TSN sections and mirror their JSON files; drop any
+        # embedded copy (the ordered rewrite above sorts them among the TSN codes) and re-append at the end
+        pat_ms = re.compile(rf"{re.escape(MULTI_SEED_BEGIN)}.*?{re.escape(MULTI_SEED_END)}\n?", re.S)
+        text = pat_ms.sub("", text)
+        pat_ett = re.compile(rf"{re.escape(ETT_BEGIN)}.*?{re.escape(ETT_END)}\n?", re.S)
+        text = pat_ett.sub("", text)
+        text += multi_seed_section(docs_dir)
+        text += ett_section(docs_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(text, encoding="utf-8")

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import os
 import sys
 import threading
@@ -56,9 +57,10 @@ def _gbm():
                                                                      random_state=0)
 
 
-def candidates() -> dict[str, HybridTopOilModel]:
+def candidates(features: list[str] | None = None) -> dict[str, HybridTopOilModel]:
     gname, gbm = _gbm()
-    return {"Ridge": HybridTopOilModel(Ridge(alpha=1.0)), gname: HybridTopOilModel(gbm)}
+    feats = list(features) if features else None  # None: the model default, FEATURES
+    return {"Ridge": HybridTopOilModel(Ridge(alpha=1.0), feats), gname: HybridTopOilModel(gbm, feats)}
 
 
 def _metrics(y, p) -> dict[str, float]:
@@ -90,7 +92,7 @@ def evaluate_detection(model, anomalies: pd.DataFrame, fit: float,
                        thresholds: dict[int, float]) -> tuple[dict[str, Any], pd.DataFrame]:
     """Recall / delay on fan_failure episodes, false alarms per 30 days outside fan_failure episodes."""
     aa = anomalies[complete_mask(anomalies) & anomalies[TARGET].notna()].copy()
-    aa["predicted"] = model.predict(aa[FEATURES])
+    aa["predicted"] = model.predict(aa[model.features])
     aa["E"] = aa[TARGET] - aa["predicted"]
     aa["absE"] = aa["E"].abs()
     aa["level"] = level_series(aa["absE"].to_numpy(), fit, thresholds)
@@ -151,34 +153,101 @@ def new_version() -> str:
     return "v" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
 
 
+def calibrated_fit(abs_val, target_per_month: float, fit_spec: float) -> dict[str, Any]:
+    """GPD (peaks over threshold) quantile of |E| for a target false-alarm rate (plan step 3.2).
+
+    The validation set is only ~55 days, so the empirical quantile at p = target/720 per hour rests on
+    <= 1 point. u = 90th percentile of |E|, exceedances y = |E| - u are fitted with a generalized
+    Pareto distribution (scipy.stats.genpareto, floc=0); the threshold satisfies
+    P(|E| > FIT_cal) = target/720 per hour:
+        FIT_cal = u + beta/xi * ((p/zeta)^(-xi) - 1),  zeta = len(y)/len(abs_val),
+        for |xi| < 1e-6 the exponential limit u + beta*ln(zeta/p).
+    Guard rails: never below the spec FIT; if the fit fails or xi >= 0.5 (unstable heavy tail),
+    fall back to max(fit_spec, quantile(abs_val, 1 - p)) with method "quantile_fallback".
+    """
+    a = np.asarray(abs_val, dtype=float)
+    a = a[np.isfinite(a)]
+    p = max(float(target_per_month), 0.0) / 720.0
+    u = float(np.quantile(a, 0.90))
+    y = a[a > u] - u
+    base = {"fit_spec": float(fit_spec), "u": u}
+    xi: float | None = None
+    beta: float | None = None
+    if y.size >= 10 and p > 0:
+        try:
+            from scipy.stats import genpareto
+            xi_f, _loc, beta_f = genpareto.fit(y, floc=0)
+            xi, beta = float(xi_f), float(beta_f)
+        except Exception:  # noqa: BLE001 - scipy missing or degenerate tail
+            xi = beta = None
+        if xi is not None and np.isfinite(xi) and np.isfinite(beta) and beta > 0 and xi < 0.5:
+            zeta = y.size / a.size
+            if abs(xi) < 1e-6:
+                fit_cal = u + beta * math.log(zeta / p)
+            else:
+                fit_cal = u + beta / xi * ((p / zeta) ** (-xi) - 1.0)
+            if np.isfinite(fit_cal):
+                return {**base, "fit": max(fit_cal, float(fit_spec)), "method": "gpd", "xi": xi, "beta": beta}
+    return {**base, "fit": max(float(fit_spec), float(np.quantile(a, 1 - p))),
+            "method": "quantile_fallback", "xi": xi, "beta": beta}
+
+
 def fit_and_evaluate(tsn: str, hourly: pd.DataFrame, anomalies: pd.DataFrame | None,
-                     thresholds: dict[int, float], source: dict[str, Any]) -> dict[str, Any]:
+                     thresholds: dict[int, float], source: dict[str, Any],
+                     features: list[str] | None = None, fit_mode: str | None = None) -> dict[str, Any]:
+    """Fit and evaluate one model. ``features``: the feature columns to use (default FEATURES);
+    the ablation of the false-alarm plan trains subsets of build_features' output.
+    ``fit_mode``: "spec" (default, config.FIT_MODE) or "calibrated" — the threshold of the effective
+    mode becomes ``res["fit"]``; both modes are always computed (``detection_by_mode``, ``fit_spec``,
+    ``fit_calibration``) so the UI and the report can show them side by side (plan step 3)."""
+    feats = list(features) if features else list(FEATURES)
+    mode = (fit_mode or config.FIT_MODE or "spec").lower()
+    if mode not in ("spec", "calibrated"):
+        raise ValueError(f"unknown fit mode {mode!r} (spec or calibrated)")
     data = hourly[complete_mask(hourly) & hourly[TARGET].notna()]
     if len(data) < 24 * 7:
         raise ValueError(f"not enough hourly rows for training: {len(data)}")
     train, val, test = time_split(data)
     scores, fitted = {}, {}
-    for name, model in candidates().items():
+    for name, model in candidates(feats).items():
         t0 = time.time()
-        model.fit(train[FEATURES], train[TARGET])
-        scores[name] = {"val": _metrics(val[TARGET], model.predict(val[FEATURES])),
-                        "test": _metrics(test[TARGET], model.predict(test[FEATURES])),
+        model.fit(train[feats], train[TARGET])
+        scores[name] = {"val": _metrics(val[TARGET], model.predict(val[feats])),
+                        "test": _metrics(test[TARGET], model.predict(test[feats])),
                         "fit_seconds": round(time.time() - t0, 2)}
         fitted[name] = model
     best = min(scores, key=lambda k: scores[k]["val"]["mae"])
     model = fitted[best]
-    e_val = val[TARGET].to_numpy() - model.predict(val[FEATURES])
+    e_val = val[TARGET].to_numpy() - model.predict(val[feats])
     abs_val = np.abs(e_val)
-    fit = float(abs_val.mean() + 4 * abs_val.std())
+    fit_spec = float(abs_val.mean() + 4 * abs_val.std())
     sigma = float(e_val.std())
-    p_test = model.predict(test[FEATURES])
+    calibration = calibrated_fit(abs_val, config.TARGET_FA_PER_MONTH, fit_spec)
+    fit = fit_spec if mode == "spec" else calibration["fit"]
+    p_test = model.predict(test[feats])
     iec = None
     if "theta_o_iec" in test.columns and test["theta_o_iec"].notna().all():
         iec = _metrics(test[TARGET], test["theta_o_iec"])
-    detection, det_frame = (evaluate_detection(model, anomalies, fit, thresholds)
-                            if anomalies is not None else (None, None))
+    detection_by_mode: dict[str, Any] = {}
+    det_frame = None
+    if anomalies is not None:
+        det_spec, frame_spec = evaluate_detection(model, anomalies, fit_spec, thresholds)
+        detection_by_mode["spec"] = det_spec
+        frame_cal = frame_spec
+        if calibration["fit"] == fit_spec:
+            det_cal = det_spec
+        else:
+            det_cal, frame_cal = evaluate_detection(model, anomalies, calibration["fit"], thresholds)
+        detection_by_mode["calibrated"] = det_cal
+        det_frame = frame_spec if mode == "spec" else frame_cal
+        detection = det_spec if mode == "spec" else det_cal
+    else:
+        detection = None
     return {
         "tsn": tsn, "model_name": best, "model": model, "fit": fit, "sigma": sigma,
+        "fit_mode": mode, "fit_spec": fit_spec, "fit_calibration": calibration,
+        "detection_by_mode": detection_by_mode,
+        "features": feats,
         "scores": scores, "test": scores[best]["test"], "iec_test": iec, "detection": detection,
         "rows": {"train": len(train), "val": len(val), "test": len(test)},
         "periods": {k: [d.index[0].isoformat(), d.index[-1].isoformat()]
@@ -200,7 +269,9 @@ def save_bundle(res: dict[str, Any], models_dir: Path) -> tuple[str, Path]:
     path = d / f"{version}.joblib"
     bundle = {
         "tsn": res["tsn"], "version": version, "model": res["model"], "model_name": res["model_name"],
-        "features": list(FEATURES), "fit": res["fit"], "sigma": res["sigma"],
+        "features": list(res["model"].features), "fit": res["fit"], "sigma": res["sigma"],
+        "fit_mode": res.get("fit_mode", "spec"), "fit_spec": res.get("fit_spec", res["fit"]),
+        "fit_calibration": res.get("fit_calibration"), "detection_by_mode": res.get("detection_by_mode"),
         "train_from": res["train_from"], "train_to": res["train_to"],
         "trained_at": datetime.now(timezone.utc), "thresholds": res["thresholds"],
         "metrics": public_metrics(res, version, str(path)),
@@ -215,6 +286,10 @@ def public_metrics(res: dict[str, Any], version: str | None = None, path: str | 
     keys = ("tsn", "model_name", "fit", "sigma", "scores", "test", "iec_test", "detection", "rows",
             "periods", "source", "thresholds")
     out = {k: res[k] for k in keys}
+    out["fit_mode"] = res.get("fit_mode", "spec")
+    out["fit_spec"] = res.get("fit_spec", res.get("fit"))
+    out["fit_calibration"] = res.get("fit_calibration")
+    out["detection_by_mode"] = res.get("detection_by_mode") or {}
     out["train_from"] = res["train_from"].isoformat()
     out["train_to"] = res["train_to"].isoformat()
     out["version"] = version or res.get("version")
@@ -244,8 +319,10 @@ def _thresholds(db) -> dict[int, float]:
 def run_training(tsn: str, source: str = "synthetic", days: int | None = None, seed: int | None = None,
                  t_from: datetime | None = None, t_to: datetime | None = None, db=None,
                  models_dir: Path | None = None, docs_dir: Path | None = None, write_report: bool = True,
-                 save_data: bool = True, progress: Callable[[str], None] | None = None) -> dict[str, Any]:
-    """Train one TSN model. ``db`` = mltwin.db.Database or None (no DB writes, defaults for rules)."""
+                 save_data: bool = True, progress: Callable[[str], None] | None = None,
+                 fit_mode: str | None = None) -> dict[str, Any]:
+    """Train one TSN model. ``db`` = mltwin.db.Database or None (no DB writes, defaults for rules).
+    ``fit_mode``: "spec" (default) or "calibrated" — the threshold mode of the trained model."""
     say = progress or (lambda m: log.info("%s: %s", tsn, m))
     days = days or config.DEFAULT_DAYS
     seed = config.DEFAULT_SEED if seed is None else seed
@@ -283,12 +360,14 @@ def run_training(tsn: str, source: str = "synthetic", days: int | None = None, s
         else:
             raise ValueError(f"unknown source {source}")
         say("fitting models")
-        res = fit_and_evaluate(tsn, hourly, anomalies, thresholds, src)
+        res = fit_and_evaluate(tsn, hourly, anomalies, thresholds, src, fit_mode=fit_mode)
         version, path = save_bundle(res, models_dir)
         res["version"], res["file_path"] = version, str(path)
         if db is not None:
             res["ml_model_id"] = db.register_model(tsn, version, res["train_from"], res["train_to"],
-                                                   res["fit"], res["sigma"], str(path))
+                                                   res["fit"], res["sigma"], str(path),
+                                                   fit_mode=res.get("fit_mode", "spec"),
+                                                   fit_spec=res.get("fit_spec"))
         res["duration_s"] = round(time.time() - t0, 1)
         if write_report:
             from . import report
@@ -297,7 +376,7 @@ def run_training(tsn: str, source: str = "synthetic", days: int | None = None, s
             except OSError as e:
                 log.warning("cannot write report: %s", e)
         say(f"done: version {version}, {res['model_name']}, test MAE {res['test']['mae']:.3f}, "
-            f"FIT {res['fit']:.3f}, {res['duration_s']} s")
+            f"FIT {res['fit']:.3f} ({res.get('fit_mode', 'spec')}), {res['duration_s']} s")
         return res
 
 

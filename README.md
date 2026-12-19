@@ -192,7 +192,10 @@ PASS  9. docker compose run --rm ml-twin python -m mltwin.train --tsn TSN-1 --sy
 All settings are environment variables, listed with their defaults in [deploy/.env.example](deploy/.env.example):
 database credentials, `JWT_SECRET` (HS256 key, at least 32 characters), `DEMO_MODE`, `TIME_SCALE`, `MODEL_START`,
 `JAVA_OPTS`, pgAdmin login and `BUILD_HTTPS_PROXY`. The defaults are demo values: change the passwords and
-`JWT_SECRET` for any real use.
+`JWT_SECRET` for any real use. The ml-twin service additionally honours `ML_FIT_MODE` (`spec` — the spec formula
+`mean(|E|) + 4 std(|E|)`, the default; `calibrated` — a GPD threshold for the target false-alarm rate, a deviation
+from the spec, DECISIONS 60) and `ML_TARGET_FA_PER_MONTH` (default `0.5`), plus `ML_TSNS`, `ML_DEFAULT_DAYS`,
+`ML_DEFAULT_SEED` for training.
 
 ### Building behind an HTTPS proxy
 
@@ -206,11 +209,16 @@ BUILD_HTTPS_PROXY=http://127.0.0.1:3128 docker compose -f docker-compose.yml -f 
 
 ## Известные ограничения (known limitations)
 
-- **ML false-alarm target not met.** On the labelled synthetic test set the twin meets MAE ≤ 1.5 °C (0.03 °C) and
-  recall ≥ 90 % (100 %) but gives 1.4 (TSN-1) and 1.3 (TSN-2) false alarms per month against a target of ≤ 1.
-  About 1.2 per month is measurement noise: with Gaussian noise the spec's threshold `FIT = mean(|E|) + 4 std(|E|)`
-  lies at about 3.2 σ of E, and a level-1 warning needs only one hour above it. Overloads cause 2–3 alarms a year
-  (before the thermal-state input: 15). Details and the alarm list are in [docs/ML_REPORT.md](docs/ML_REPORT.md).
+- **ML false-alarm target not met in the default mode.** On the labelled synthetic test set the twin meets
+  MAE ≤ 1.5 °C (0.03 °C) and recall ≥ 90 % (100 %), but the spec threshold gives 1.20 (TSN-1) and 1.09 (TSN-2)
+  false alarms per month against a target of ≤ 1 — pooled over 20 runs (2 ТСН × 10 seeds × 365 days):
+  **1.14 per month, 90 % CI 1.02–1.28**. About 1.1 per month is measurement noise: with Gaussian noise the spec's
+  threshold `FIT = mean(|E|) + 4 std(|E|)` lies at about 3.2 σ of E, and a level-1 warning needs only one hour
+  above it. The opt-in **calibrated threshold** (`ML_FIT_MODE=calibrated`, DECISIONS 60 — a deviation from the
+  spec formula) reaches **0.89 per month, 90 % CI 0.79–1.01** with recall 100 % and the same delay, but its upper
+  CI still touches 1.0 and the internal target of 0.5 per month is not reached (the GPD tail extrapolation from
+  ~1300 validation hours underestimates the needed quantile). Details, the per-mode tables and the alarm list are
+  in [docs/ML_REPORT.md](docs/ML_REPORT.md) and [docs/ml_multiseed.json](docs/ml_multiseed.json).
 - **ML threshold fitted to synthetic noise.** The synthetic plant follows the same IEC 60076-7 equation the model
   integrates, so FIT is only about 0.13 °C. A model trained on real measurements (`source: measurements`) gets a
   FIT from real sensor errors. The first ML result after a start or a data gap longer than 3 h comes after a 4 h
