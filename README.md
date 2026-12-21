@@ -125,7 +125,7 @@ lab UI │                                                (LightGBM residual mod
 | `db/` | Flyway migrations `V1` (schema, as given), `V2` (TimescaleDB, as given), `V3` (seed) and helpers |
 | `deploy/` | `docker-compose.yml`, `.env.example`, proxy override, pgAdmin config |
 | `scripts/` | end-to-end acceptance |
-| `docs/` | [DECISIONS.md](docs/DECISIONS.md), [API.md](docs/API.md), [ML_REPORT.md](docs/ML_REPORT.md), [DESIGN.md](docs/DESIGN.md) |
+| `docs/` | [DECISIONS.md](docs/DECISIONS.md), [API.md](docs/API.md), [DESIGN.md](docs/DESIGN.md) |
 
 Telemetry and warnings are in **model time** (the emulator clock); supervision, audit, protocols and reports
 are in wall time. Every screen and report section says which time base it shows.
@@ -230,7 +230,7 @@ BUILD_HTTPS_PROXY=http://127.0.0.1:3128 docker compose -f docker-compose.yml -f 
   spec formula) reaches **0.89 per month, 90 % CI 0.79–1.01** with recall 100 % and the same delay, but its upper
   CI still touches 1.0 and the internal target of 0.5 per month is not reached (the GPD tail extrapolation from
   ~1300 validation hours underestimates the needed quantile). Details, the per-mode tables and the alarm list are
-  in [docs/ML_REPORT.md](docs/ML_REPORT.md) and [docs/ml_multiseed.json](docs/ml_multiseed.json).
+  in the locally generated `docs/ML_REPORT.md` and [docs/ml_multiseed.json](docs/ml_multiseed.json).
 - **ML threshold fitted to synthetic noise.** The synthetic plant follows the same IEC 60076-7 equation the model
   integrates, so FIT is only about 0.13 °C. A model trained on real measurements (`source: measurements`) gets a
   FIT from real sensor errors. The first ML result after a start or a data gap longer than 3 h comes after a 4 h
