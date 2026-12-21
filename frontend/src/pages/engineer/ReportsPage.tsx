@@ -19,8 +19,9 @@ import {
 import { FileWordOutlined, FilePdfOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { collectorApi, diagApi, Report, reportsApi, ScheduleItem, testsApi, WorkOrder } from '../../api/endpoints';
 import { usePolling } from '../../hooks/usePolling';
-import JsonView from '../../components/JsonView';
+import ReportPreview from '../../components/ReportPreview';
 import { dayjs, fmtDate, fmtTs } from '../../utils/format';
+import { eqLabel } from '../../utils/labels';
 
 const REPORT_STATUS: Record<string, { color: string; text: string }> = {
   draft: { color: 'blue', text: 'проект' },
@@ -132,7 +133,7 @@ export default function ReportsPage() {
         title="Отчёты о состоянии оборудования"
         extra={
           <Space>
-            <Button icon={<ReloadOutlined />} onClick={() => reports.reload()} />
+            <Button aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => reports.reload()} />
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -152,6 +153,7 @@ export default function ReportsPage() {
           loading={reports.loading && !reports.data}
           dataSource={reports.data ?? []}
           pagination={{ pageSize: 10 }}
+          scroll={{ x: 900 }}
           columns={[
             { title: '№', dataIndex: 'number', render: (v, r) => v ?? r.id },
             { title: 'Период', render: (_, r) => `${fmtDate(r.periodFrom)} — ${fmtDate(r.periodTo)}` },
@@ -159,9 +161,20 @@ export default function ReportsPage() {
               title: 'Оборудование',
               dataIndex: 'equipment',
               render: (v) =>
-                Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : (x as { code?: string }).code ?? '')).join(', ') : '—',
+                Array.isArray(v)
+                  ? v.map((x) => eqLabel(typeof x === 'string' ? x : (x as { code?: string }).code ?? '')).join(', ')
+                  : '—',
             },
-            { title: 'Создан', render: (_, r) => `${fmtTs(r.createdAt)} ${r.createdBy ?? ''}` },
+            {
+              title: 'Создан',
+              render: (_, r) => (
+                <>
+                  {fmtTs(r.createdAt)}
+                  <br />
+                  <span style={{ color: 'rgba(0,0,0,.45)' }}>{r.createdBy ?? ''}</span>
+                </>
+              ),
+            },
             {
               title: 'Статус',
               dataIndex: 'status',
@@ -209,17 +222,18 @@ export default function ReportsPage() {
         />
       </Card>
 
-      <Card title="Задания на техническое обслуживание" extra={<Button icon={<ReloadOutlined />} onClick={() => workOrders.reload()} />}>
+      <Card title="Задания на техническое обслуживание" extra={<Button aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => workOrders.reload()} />}>
         <Table<WorkOrder>
           size="small"
           rowKey="id"
           loading={workOrders.loading && !workOrders.data}
           dataSource={workOrders.data ?? []}
           pagination={{ pageSize: 10 }}
+          scroll={{ x: 900 }}
           columns={[
             { title: '№', dataIndex: 'id', width: 60 },
             { title: 'Отчёт', dataIndex: 'reportId', render: (v) => v ?? '—' },
-            { title: 'ТСН', dataIndex: 'equipmentCode' },
+            { title: 'ТСН', dataIndex: 'equipmentCode', render: eqLabel },
             { title: 'Вид', dataIndex: 'kind', render: (k) => WO_KIND[k] ?? k },
             { title: 'Содержание', dataIndex: 'text' },
             { title: 'Срок', dataIndex: 'dueDate', render: fmtDate },
@@ -253,7 +267,7 @@ export default function ReportsPage() {
       >
         <Form form={form} layout="vertical">
           <Form.Item name="equipment" label="Оборудование" rules={[{ required: true, message: 'Выберите оборудование' }]}>
-            <Select mode="multiple" options={codes.map((c) => ({ value: c, label: c }))} />
+            <Select mode="multiple" options={codes.map((c) => ({ value: c, label: eqLabel(c) }))} />
           </Form.Item>
           <Form.Item name="lastModelDay" valuePropName="checked">
             <Checkbox>Последние сутки модельного времени (демо-режим)</Checkbox>
@@ -274,7 +288,7 @@ export default function ReportsPage() {
       >
         <Form form={woForm} layout="vertical">
           <Form.Item name="equipmentCode" label="Оборудование" rules={[{ required: true }]}>
-            <Select options={codes.map((c) => ({ value: c, label: c }))} />
+            <Select options={codes.map((c) => ({ value: c, label: eqLabel(c) }))} />
           </Form.Item>
           <Form.Item name="kind" label="Вид задания" rules={[{ required: true }]}>
             <Select options={Object.entries(WO_KIND).map(([value, label]) => ({ value, label }))} />
@@ -284,7 +298,7 @@ export default function ReportsPage() {
               <Select
                 options={schedule
                   .filter((s) => !woEquipment || s.equipmentCode === woEquipment)
-                  .map((s) => ({ value: s.id, label: `${s.equipmentCode} — ${s.testTypeName} (срок ${fmtDate(s.nextDate)})` }))}
+                  .map((s) => ({ value: s.id, label: `${eqLabel(s.equipmentCode)} — ${s.testTypeName} (срок ${fmtDate(s.nextDate)})` }))}
               />
             </Form.Item>
           )}
@@ -297,9 +311,14 @@ export default function ReportsPage() {
         </Form>
       </Modal>
 
-      <Drawer open={!!view} width={900} title={`Отчёт ${view?.id ?? ''}`} onClose={() => setView(null)}>
+      <Drawer
+        open={!!view}
+        width={Math.min(960, window.innerWidth)}
+        title={`Отчёт о состоянии оборудования № ${view?.id ?? ''}`}
+        onClose={() => setView(null)}
+      >
         {view && !view.data && <Spin />}
-        {view?.data && <JsonView data={view.data} />}
+        {view?.data && <ReportPreview data={view.data as Record<string, unknown>} />}
       </Drawer>
     </Space>
   );

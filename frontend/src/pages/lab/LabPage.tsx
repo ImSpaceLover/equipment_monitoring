@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Card, Modal, Popconfirm, Space, Table, Tag, Tooltip, Typography } from 'antd';
-import { FilePdfOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Instrument, Protocol, ScheduleItem, TestType, testsApi } from '../../api/endpoints';
+import { App, Button, Card, Col, Descriptions, Modal, Popconfirm, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { EnvironmentOutlined, FilePdfOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Equipment, Instrument, Protocol, ScheduleItem, TestType, testsApi } from '../../api/endpoints';
 import { usePolling } from '../../hooks/usePolling';
 import { useTopic } from '../../hooks/useTopic';
-import { fmtDate, fmtTs } from '../../utils/format';
+import { dayjs, fmtDate, fmtTs } from '../../utils/format';
+import { eqInText, eqLabel, labLabel, paramName, statusLabel } from '../../utils/labels';
 import ProtocolForm from './ProtocolForm';
 
 interface NotificationMessage {
@@ -33,6 +34,7 @@ export default function LabPage() {
   const { message, notification } = App.useApp();
   const schedule = usePolling(() => testsApi.schedule(), 60_000);
   const [testTypes, setTestTypes] = useState<TestType[]>([]);
+  const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [pollFast, setPollFast] = useState(false);
   const protocols = usePolling(() => testsApi.protocols(true), pollFast ? 3000 : 30_000, [pollFast]);
@@ -44,6 +46,7 @@ export default function LabPage() {
   useEffect(() => {
     testsApi.testTypes().then(setTestTypes).catch(() => {});
     testsApi.instruments().then(setInstruments).catch(() => {});
+    testsApi.equipment().then(setEquipment).catch(() => {});
   }, []);
 
   // poll every 3 s while some protocol waits for validation
@@ -58,7 +61,7 @@ export default function LabPage() {
     notification[overdue ? 'error' : 'warning']({
       key: `notif-${n.equipmentId}-${n.testTypeCode}`,
       message: overdue ? 'Срок испытания прошёл' : 'Приближается срок испытания',
-      description: `${n.equipmentId ?? ''}: ${tt?.name ?? n.testTypeCode ?? ''}, срок ${fmtDate(n.dueDate)}`,
+      description: `${eqLabel(n.equipmentId)}: ${tt?.name ?? n.testTypeCode ?? ''}, срок ${fmtDate(n.dueDate)}`,
       placement: 'topRight',
       duration: 10,
     });
@@ -87,11 +90,63 @@ export default function LabPage() {
   const overdue = scheduleData.filter((r) => scheduleState(r) === 'overdue').length;
   const dueSoon = scheduleData.filter((r) => scheduleState(r) === 'due-soon').length;
 
+  const location = (code?: string) => equipment.find((e) => e.code === code)?.location;
+  const protocolList = protocols.data ?? [];
+
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      <Row gutter={[16, 16]}>
+        {equipment.map((e) => {
+          const rows = scheduleData.filter((r) => r.equipmentCode === e.code);
+          const next = [...rows].sort((a, b) => String(a.nextDate).localeCompare(String(b.nextDate)))[0];
+          const lastApproved = protocolList
+            .filter((p) => p.equipmentCode === e.code && p.status === 'approved')
+            .sort((a, b) => String(b.testDate).localeCompare(String(a.testDate)))[0];
+          const st = statusLabel('equipment', e.status);
+          const over = rows.filter((r) => scheduleState(r) === 'overdue').length;
+          return (
+            <Col xs={24} lg={12} key={e.code}>
+              <Card
+                size="small"
+                title={
+                  <Space wrap>
+                    <span>{eqLabel(e.code)}</span>
+                    <Typography.Text type="secondary" style={{ fontWeight: 'normal' }}>
+                      {e.name}
+                    </Typography.Text>
+                  </Space>
+                }
+                extra={<Tag color={st.color}>{st.text}</Tag>}
+              >
+                <Typography.Paragraph style={{ fontSize: 16, marginBottom: 12 }}>
+                  <EnvironmentOutlined style={{ color: '#1f5fa8', marginRight: 6 }} />
+                  {e.location ?? 'расположение не указано'}
+                </Typography.Paragraph>
+                <Descriptions size="small" column={1}>
+                  <Descriptions.Item label="Ближайшее испытание">
+                    {next ? (
+                      <span>
+                        {next.testTypeName}, {fmtDate(next.nextDate)}{' '}
+                        {scheduleState(next) === 'overdue' && <Tag color="red">просрочено</Tag>}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Просрочено испытаний">{over || 'нет'}</Descriptions.Item>
+                  <Descriptions.Item label="Последний утверждённый протокол">
+                    {lastApproved ? `${lastApproved.number ?? ''} от ${fmtDate(lastApproved.testDate)}` : '—'}
+                  </Descriptions.Item>
+                </Descriptions>
+              </Card>
+            </Col>
+          );
+        })}
+      </Row>
+
       <Card
         title={
-          <Space>
+          <Space wrap>
             График периодических проверок
             {overdue > 0 && <Tag color="red">просрочено: {overdue}</Tag>}
             {dueSoon > 0 && <Tag color="orange">срок ≤ 14 дней: {dueSoon}</Tag>}
@@ -99,7 +154,7 @@ export default function LabPage() {
         }
         extra={
           <Space>
-            <Button icon={<ReloadOutlined />} onClick={() => schedule.reload()} />
+            <Button aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => schedule.reload()} />
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -120,14 +175,21 @@ export default function LabPage() {
           loading={schedule.loading && !schedule.data}
           dataSource={scheduleData}
           pagination={false}
+          scroll={{ x: 1100 }}
           rowClassName={(r) => {
             const s = scheduleState(r);
             return s === 'overdue' ? 'row-overdue' : s === 'due-soon' ? 'row-due-soon' : '';
           }}
           columns={[
-            { title: 'Оборудование', render: (_, r) => <Tooltip title={r.equipmentName}>{r.equipmentCode}</Tooltip> },
+            { title: 'ТСН', render: (_, r) => <Tooltip title={r.equipmentName}>{eqLabel(r.equipmentCode)}</Tooltip> },
+            {
+              title: 'Расположение',
+              render: (_, r) => (
+                <Typography.Text type="secondary">{location(r.equipmentCode) ?? '—'}</Typography.Text>
+              ),
+            },
             { title: 'Вид испытания', dataIndex: 'testTypeName', render: (v, r) => v ?? r.testTypeCode },
-            { title: 'Лаборатория', dataIndex: 'laboratory' },
+            { title: 'Лаборатория', dataIndex: 'laboratory', render: labLabel },
             { title: 'Период, мес', dataIndex: 'periodMonths', align: 'right' },
             { title: 'Последнее', dataIndex: 'lastDate', render: fmtDate },
             {
@@ -150,7 +212,7 @@ export default function LabPage() {
               title: 'Статус',
               render: (_, r) => {
                 const s = scheduleState(r);
-                return s === 'overdue' ? <Tag color="red">просрочено</Tag> : s === 'due-soon' ? <Tag color="orange">скоро</Tag> : <Tag color="green">{r.status === 'planned' || !r.status ? 'в графике' : r.status}</Tag>;
+                return s === 'overdue' ? <Tag color="red">просрочено</Tag> : s === 'due-soon' ? <Tag color="orange">скоро</Tag> : <Tag color={statusLabel('schedule', r.status ?? 'planned').color}>{statusLabel('schedule', r.status ?? 'planned').text}</Tag>;
               },
             },
             {
@@ -179,7 +241,7 @@ export default function LabPage() {
             {pollFast && <Tag color="processing">ожидается проверка условий…</Tag>}
           </Space>
         }
-        extra={<Button icon={<ReloadOutlined />} onClick={() => protocols.reload()} />}
+        extra={<Button aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => protocols.reload()} />}
       >
         <Table<Protocol>
           size="small"
@@ -187,10 +249,11 @@ export default function LabPage() {
           loading={protocols.loading && !protocols.data}
           dataSource={protocols.data ?? []}
           pagination={{ pageSize: 10 }}
+          scroll={{ x: 1200 }}
           columns={[
             { title: 'Номер', dataIndex: 'number', render: (v, r) => v ?? r.id },
             { title: 'Ред.', dataIndex: 'revision', align: 'right', width: 60 },
-            { title: 'ТСН', dataIndex: 'equipmentCode' },
+            { title: 'ТСН', dataIndex: 'equipmentCode', render: eqLabel },
             { title: 'Вид испытания', dataIndex: 'testTypeName' },
             { title: 'Дата', dataIndex: 'testDate', render: fmtDate },
             {
@@ -211,14 +274,14 @@ export default function LabPage() {
                   {(r.remarks ?? []).map((m, i) => (
                     <div key={i}>
                       <Typography.Text type="danger">
-                        {m.message ?? m.reasonCode} {m.parameterCode ? `(${m.parameterCode})` : ''}
+                        {m.message ? eqInText(m.message) : paramName(m.parameterCode)}
                       </Typography.Text>
                     </div>
                   ))}
                   {(r.notes ?? []).map((m, i) => (
                     <div key={'n' + i}>
                       <Typography.Text type="warning">
-                        {typeof m === 'string' ? m : `${m.message ?? ''} ${m.parameterCode ? `(${m.parameterCode})` : ''}`}
+                        {typeof m === 'string' ? eqInText(m) : m.message ? eqInText(m.message) : paramName(m.parameterCode)}
                       </Typography.Text>
                     </div>
                   ))}
@@ -259,6 +322,30 @@ export default function LabPage() {
                   </Button>
                 </Space>
               ),
+            },
+          ]}
+        />
+      </Card>
+
+      <Card title="Средства измерений" size="small">
+        <Table<Instrument>
+          size="small"
+          rowKey="id"
+          dataSource={instruments}
+          pagination={false}
+          scroll={{ x: 600 }}
+          columns={[
+            { title: 'Наименование', dataIndex: 'name' },
+            { title: 'Заводской номер', dataIndex: 'serialNo' },
+            { title: 'Поверка действует до', dataIndex: 'verifiedUntil', render: fmtDate },
+            {
+              title: 'Состояние поверки',
+              render: (_, r) => {
+                const days = r.verifiedUntil ? dayjs(r.verifiedUntil).diff(dayjs(), 'day') : null;
+                if (r.expired || (days != null && days < 0)) return <Tag color="red">просрочена — применять нельзя</Tag>;
+                if (days != null && days <= 60) return <Tag color="orange">истекает через {days} дн.</Tag>;
+                return <Tag color="green">действует</Tag>;
+              },
             },
           ]}
         />

@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * TimescaleDB + Kafka in Testcontainers, schema migrated with the project's Flyway scripts.
- * Checks login of the 4 demo users, audit storage through topic "audit", role checks and backup requests.
+ * Checks login of the 5 demo users (4 of V3 and demo of V4), audit storage through topic "audit", role checks and backup requests.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AuthServiceIT {
@@ -109,7 +109,8 @@ class AuthServiceIT {
     @Test
     @SuppressWarnings("unchecked")
     void demoUsersLogInAndAuditIsStored() throws Exception {
-        Map<String, String> roles = Map.of("lab", "LAB", "operator", "OPERATOR", "engineer", "ENGINEER", "admin", "ADMIN");
+        Map<String, String> roles = Map.of("lab", "LAB", "operator", "OPERATOR", "engineer", "ENGINEER", "admin", "ADMIN",
+                "demo", "DEMO");
         for (var e : roles.entrySet()) {
             ResponseEntity<Map<String, Object>> r = login(e.getKey(), e.getKey());
             assertThat(r.getStatusCode().value()).as(e.getKey()).isEqualTo(200);
@@ -133,12 +134,12 @@ class AuthServiceIT {
                     + "WHERE action = 'LOGIN' AND user_id IS NOT NULL", Integer.class);
             failed = jdbc.queryForObject("SELECT count(*) FROM monitoring.audit_log WHERE action = 'LOGIN_FAILED'",
                     Integer.class);
-            if (logins >= 4 && failed >= 2) {
+            if (logins >= 5 && failed >= 2) {
                 break;
             }
             Thread.sleep(500);
         }
-        assertThat(logins).isGreaterThanOrEqualTo(4);
+        assertThat(logins).isGreaterThanOrEqualTo(5);
         assertThat(failed).isGreaterThanOrEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT details->>'reason' FROM monitoring.audit_log "
                 + "WHERE action = 'LOGIN_FAILED' AND user_id IS NULL LIMIT 1", String.class)).isEqualTo("unknown login");
@@ -162,6 +163,10 @@ class AuthServiceIT {
                 .retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(403);
         assertThat(client().get().uri("/api/auth/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + admin)
                 .retrieve().body(String.class)).contains("\"login\":\"engineer\"").doesNotContain("$2a$");
+        assertThat(client().get().uri("/api/auth/roles").header(HttpHeaders.AUTHORIZATION, "Bearer " + admin)
+                .retrieve().body(String.class)).contains("\"code\":\"DEMO\"").contains("Демонстрация сценариев");
+        assertThat(client().get().uri("/api/auth/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + token("demo"))
+                .retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(403);
         assertThat(client().get().uri("/api/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + lab)
                 .retrieve().body(String.class)).contains("\"login\":\"lab\"");
         assertThat(client().post().uri("/api/auth/refresh").header(HttpHeaders.AUTHORIZATION, "Bearer " + lab)

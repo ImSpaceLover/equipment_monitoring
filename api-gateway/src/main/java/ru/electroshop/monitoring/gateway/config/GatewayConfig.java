@@ -1,6 +1,5 @@
 package ru.electroshop.monitoring.gateway.config;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.factory.DedupeResponseHeaderGatewayFilterFactory.Strategy;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.cloud.gateway.route.builder.GatewayFilterSpec;
@@ -17,22 +16,24 @@ import ru.electroshop.monitoring.common.security.JwtService;
 
 import java.util.List;
 
-/** Routes of docs/DESIGN.md section 8; upstream URLs come from env (defaults = compose host names). */
+/**
+ * Routes of docs/DESIGN.md section 8; upstream URLs come from env (see {@link Upstreams}). GET /api/admin/system is
+ * answered by the gateway itself (annotated controllers are matched before the routes).
+ */
 @Configuration
 public class GatewayConfig {
 
     @Bean
-    public RouteLocator routes(RouteLocatorBuilder builder,
-                               @Value("${AUTH_URL:http://auth-service:8087}") String auth,
-                               @Value("${COLLECTOR_URL:http://collector-service:8081}") String collector,
-                               @Value("${TEST_URL:http://test-service:8082}") String test,
-                               @Value("${PROCESSING_URL:http://processing-service:8083}") String processing,
-                               @Value("${DIAGNOSTICS_URL:http://diagnostics-service:8084}") String diagnostics,
-                               @Value("${DIAGNOSTICS_WS_URL:}") String diagnosticsWs,
-                               @Value("${ML_URL:http://ml-twin:8085}") String ml,
-                               @Value("${REPORT_URL:http://report-service:8086}") String report,
-                               @Value("${EMULATOR_URL:http://asutp-emulator:8090}") String emulator) {
-        String ws = diagnosticsWs.isBlank() ? diagnostics.replaceFirst("^http", "ws") : diagnosticsWs;
+    public RouteLocator routes(RouteLocatorBuilder builder, Upstreams up) {
+        String auth = up.auth();
+        String collector = up.collector();
+        String test = up.test();
+        String processing = up.processing();
+        String diagnostics = up.diagnostics();
+        String ws = up.diagnosticsWs();
+        String ml = up.ml();
+        String report = up.report();
+        String emulator = up.emulator();
         return builder.routes()
                 .route("auth", r -> r.path("/api/auth/**", "/api/audit", "/api/audit/**", "/api/admin/**")
                         .filters(GatewayConfig::common).uri(auth))

@@ -13,4 +13,36 @@ body { background: #f0f2f5; }
 .markdown pre { background: #f6f8fa; padding: 8px; overflow: auto; }
 .markdown table { border-collapse: collapse; margin: 8px 0; }
 .markdown th, .markdown td { border: 1px solid #ddd; padding: 4px 8px; }
-.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #001529, #1f5fa8); }
+.login-page { min-height: 100vh; padding: 16px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #001529, #1f5fa8); }
+
+/* step-by-step IEC 60076-7 calculation */
+.calc-steps { padding-left: 22px; margin: 0; }
+.calc-steps > li { margin-bottom: 14px; }
+.calc-steps-title { margin-bottom: 2px; }
+.calc-steps-math {
+  font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif;
+  font-size: 16px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.calc-steps-result { font-weight: 600; white-space: nowrap; }
+
+/* Header: shrink to icons on narrow screens */
+.app-header .user { display: inline-flex; align-items: center; gap: 6px; max-width: 320px; overflow: hidden; }
+.app-header .user-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-header .header-right { flex-shrink: 0; }
+@media (max-width: 768px) {
+  .app-header { gap: 8px; padding: 0 8px; }
+  .app-header .brand { font-size: 14px; }
+  .app-header .user-text, .app-header .logout-text, .app-header .conn-text { display: none; }
+  .app-content { padding: 8px; }
+}
+@media (max-width: 480px) {
+  .app-header .brand { display: none; }
+}
+@media (max-width: 576px) {
+  .ant-card-head { padding-block: 8px; }
+  .ant-card-head-wrapper { flex-wrap: wrap; row-gap: 8px; }
+  .ant-card-head-title { flex: 1 0 100%; white-space: normal; }
+  .ant-card-extra { margin-inline-start: 0; max-width: 100%; }
+}

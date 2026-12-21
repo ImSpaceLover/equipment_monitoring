@@ -53,6 +53,7 @@ export const ROLE_NAMES: Record<string, string> = {
   OPERATOR: 'Оперативный персонал',
   ENGINEER: 'Инженер электроцеха',
   ADMIN: 'Администратор',
+  DEMO: 'Демонстрация сценариев',
 };
 
 export const ROLE_HOME: Record<string, string> = {
@@ -60,6 +61,7 @@ export const ROLE_HOME: Record<string, string> = {
   OPERATOR: '/operator',
   ENGINEER: '/engineer',
   ADMIN: '/admin',
+  DEMO: '/demo',
 };
 
 export const LEVEL_COLORS = ['#52c41a', '#fadb14', '#fa8c16', '#f5222d', '#a8071a'];

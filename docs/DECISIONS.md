@@ -94,6 +94,7 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     spec features (ONAF/ONAN blended by `fans_on_share`, driven by `theta_a + steady_rise(K)` over the current
     and the 3 lagged hours) plus Ridge or LightGBM fitted on the residual with the prior as an extra input.
     A pure tree model reached MAE 0.18 degC but detected only 41 % of fan failures (trees saturate at K = 1.3).
+    Superseded by item 59 (thermal state instead of the lag-based prior).
 32. Synthetic data start on 2025-01-01T00:00Z; RNG `default_rng([seed, crc32(tsn), stream])`, so each TSN
     and the anomaly set are separate simulations. 0.5 % missing minute values on all 5 signals, filled by
     linear interpolation. Anomaly set: fan_failure 6-48 h and overload K = 1.3 for 3 h, separated by 2.5-8
@@ -147,3 +148,53 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     without the port) and the Vite dev server. The acceptance script sends the UI's Origin to cover this.
 49. api-gateway answers 503 `{"error":"SERVICE_UNAVAILABLE"}` when an upstream service cannot be reached
     (connection refused, unknown host, connect timeout) instead of Spring Boot's generic 500.
+
+## Changes after acceptance
+
+50. A fifth role `DEMO` («Демонстрация сценариев») and a fifth demo user `demo` / `demo` are added by
+    `V4__demo_role.sql` (V1-V3 stay unchanged; V3 is already applied on existing databases). Deviation from the
+    spec, which names 4 roles and 4 demo users: starting emulator scenarios is a demonstration function, not
+    a task of the electroshop engineer, so `/api/emulator/**` is allowed to `DEMO` (and `ADMIN`) only.
+    `DEMO` reads `/api/diagnostics/**` and `/ws` (TSN cards, histories, warnings, explanations) like every role,
+    but cannot acknowledge warnings or change rules (`@PreAuthorize` of diagnostics-service) and has no access
+    to the other services. auth-service reads roles from the table, so no code lists the roles.
+51. `GET /api/admin/system` is answered by api-gateway itself (an annotated controller is matched before the
+    gateway routes, so the `/api/admin/**` route to auth-service does not take it). It calls the health
+    endpoints of all 8 upstreams concurrently (`/actuator/health` of the Spring services, `/health` of ml-twin
+    and the emulator) with a 2 s connect/response timeout; UP = any 2xx answer, DOWN otherwise (with `error`).
+52. Generated documents (report PDF/DOCX, protocol PDF) show equipment codes as `ТСН-1`/`ТСН-2`
+    (`common.model.EquipmentNames`), units in Russian (`common.model.Units`), statuses, failure states and
+    validation reasons in words; codes stay unchanged in the database, Kafka and the REST APIs.
+53. `GET /api/collector/failures?equipmentId` returns the failures of the unit's channels and the connection
+    failures without a channel of a connection that serves the unit; failures of other services
+    (storage/other without a channel) are not tied to a unit and appear only without `equipmentId`.
+54. ML history over long ranges is bucketed like the thermal history (<= ~2000 points, at least 1 h): mean of
+    the prediction and the measured oil temperature, the highest `level` within the bucket.
+55. The UI shows codes in words through one dictionary (`frontend/src/utils/labels.ts`): equipment codes
+    `TSN-n` as `ТСН-n`, parameter codes by name and unit, statuses, laboratories, audit actions, roles,
+    model versions as their training time. JSON views of reports and audit details use the same dictionary and
+    hide technical ids. Unknown codes fall back to a humanised form instead of being hidden.
+56. «Полный расчёт» renders each step of IEC 60076-7 as formula, substituted values and result. The result shown
+    is the server value; the browser recomputes the step from the same inputs only to check it and marks a
+    mismatch, so a display bug cannot silently change a number.
+57. «История оборудования» filters warnings and ASU TP events by the selected model-time period; protocols, work
+    orders and I&C failures carry wall-clock dates and are listed completely, because the two clocks cannot be
+    put on one axis while the emulator runs accelerated.
+58. For ML warnings `value` and `setpoint` are the residual level (0-4), not a temperature; the UI marks them as
+    «ур. n» and explains the ML outputs (prediction, measurement, E, FIT, level) wherever they are shown.
+59. Deviation from spec 7.1 (fixed 15 features): ml-twin adds one feature, `theta_o_phys`, the thermal state
+    of the oil. It is the first-order IEC 60076-7 top-oil equation integrated minute by minute over the whole
+    stream (ONAF constants while the fans are reported on, ONAN otherwise; the scheme of `thermal.py`), averaged
+    per hour, and it is the prior of the hybrid model. Reason: with only 3 hourly lags the model could not know
+    how hot the oil still was after an overload and raised level-4 warnings 1-6 h after it (acceptance run: a
+    46 min overload of TSN-1 gave E = -4.05 degC and level 4 two hours later). The same function builds the
+    feature in training and streaming; streaming carries the state (`features.PhysState`) from hour to hour.
+    After a start or a gap > 3 h the state starts from the measured top-oil temperature (steady state only
+    without a valid measurement) and the hours of the first 4 h are skipped (warm-up). A steady-state start was
+    tried first: the live pipeline receives its first minute about 1 h after the emulator starts, while the
+    morning load still rises, so the guess was 3.9 degC off and 10 % of it (0.4 degC, three times FIT) was left
+    after the warm-up. A fan failure still shows: the fans are reported on, so the state uses ONAF while the plant
+    cools like ONAN. The inputs of the learned correction are clipped to their training range, because the
+    linear Ridge correction extrapolated to about -0.1 degC at K = 1.3. Models of the 15-feature generation are
+    retrained at start-up. Result (synthetic, seed 42): test MAE 0.06 -> 0.03 degC, recall 100 %, false alarms
+    2.3 -> 1.4 per month (TSN-1), overload-related 15 -> 3 per year.

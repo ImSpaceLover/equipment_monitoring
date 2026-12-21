@@ -58,11 +58,37 @@ public class CollectorQueries {
 
     /** status: open | resolved | closed | all (null = all). */
     public List<FailureDto> failures(String status, int limit) {
+        return failures(status, null, null, null, limit);
+    }
+
+    /**
+     * Failures, newest first. status: open | resolved | closed | all (null = all). equipmentCode: failures of a
+     * channel of the equipment, and connection failures (no channel) of a connection that serves the equipment.
+     * from (inclusive) / to (exclusive) filter detected_at (wall time); null = unbounded.
+     */
+    public List<FailureDto> failures(String status, String equipmentCode, Instant from, Instant to, int limit) {
         List<Object> args = new ArrayList<>();
-        StringBuilder sql = new StringBuilder(FAILURE_SELECT);
+        StringBuilder sql = new StringBuilder(FAILURE_SELECT).append(" WHERE 1=1");
         if (status != null && !"all".equals(status)) {
-            sql.append(" WHERE f.status = ?");
+            sql.append(" AND f.status = ?");
             args.add(status);
+        }
+        if (equipmentCode != null && !equipmentCode.isBlank()) {
+            sql.append(" AND ").append("""
+                    (e.code = ? OR (f.channel_id IS NULL AND f.connection_id IN (
+                         SELECT c2.connection_id FROM monitoring.channel c2
+                         JOIN monitoring.equipment_parameter ep2 ON ep2.id = c2.equipment_parameter_id
+                         JOIN monitoring.equipment e2 ON e2.id = ep2.equipment_id WHERE e2.code = ?)))""");
+            args.add(equipmentCode.trim());
+            args.add(equipmentCode.trim());
+        }
+        if (from != null) {
+            sql.append(" AND f.detected_at >= ?");
+            args.add(Timestamp.from(from));
+        }
+        if (to != null) {
+            sql.append(" AND f.detected_at < ?");
+            args.add(Timestamp.from(to));
         }
         sql.append(" ORDER BY f.detected_at DESC, f.id DESC LIMIT ?");
         args.add(limit);

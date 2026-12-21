@@ -7,7 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** Table role: LAB, OPERATOR, ENGINEER, ADMIN (+ roles created by the administrator). */
+/** Table role: LAB, OPERATOR, ENGINEER, ADMIN (V3), DEMO (V4) (+ roles created by the administrator). */
 @Entity
 @Table(name = "role")
 public class Role {

@@ -28,16 +28,17 @@ Generated automatically by `mltwin.train` (spec 7.2). Each TSN section is rewrit
 Method in short:
 * target `theta_o` = hourly mean of the measured top-oil temperature; features (`mltwin/features.py`, the same function
   in training and streaming): `K_mean, K_max, theta_a, tap_pos, fans_on_share, hour_sin, hour_cos, doy_sin, doy_cos,
-  K_mean_lag1..3, theta_a_lag1..3`;
+  K_mean_lag1..3, theta_a_lag1..3` (spec 7.1) plus `theta_o_phys`, the thermal state of the oil: the first-order
+  IEC 60076-7 top-oil equation integrated minute by minute over the whole stream (ONAF constants while the fans are
+  reported on, ONAN otherwise), hour mean; the first 4 h after a start or a gap > 3 h are skipped (warm-up)
+  (docs/DECISIONS.md item 59);
 * synthetic data: plant physics of the emulator (`mltwin/thermal.py` = `asutp-emulator/emulator/thermal.py`),
   minute simulation from 2025-01-01T00:00Z, noise N(0, 0.3) degC on TopOil, 0.5 % missing minute values filled by
   linear interpolation, hourly aggregation;
 * models: `Ridge` and `LightGBM` (fallback `HistGradientBoosting`), both physics-informed hybrids
-  (`mltwin/predict.py`): a prior of `theta_o` computed from the same 15 features only - the first-order IEC 60076-7
-  top-oil equation driven by `theta_a + steady_rise(K)` of the current and the 3 lagged hours, ONAF/ONAN constants
-  blended by `fans_on_share` - plus the regressor on the residual `theta_o - prior` (prior also given as an input);
-  selection by validation MAE. A pure tree model (tried first) reached test MAE 0.18 degC but only 41 % recall,
-  because it cannot extrapolate to "fans reported on" in the cold season and saturates at overload K = 1.3;
+  (`mltwin/predict.py`): prior = `theta_o_phys`, plus the regressor on the residual `theta_o - prior`, whose
+  inputs are clipped to their training range (no extrapolation at overload K = 1.3); selection by validation MAE.
+  A fan failure shows because the fans are reported on (ONAF state) while the plant cools like ONAN;
 * time split 70 / 15 / 15 % without shuffling; `FIT = mean(|E|) + 4 std(|E|)` and `sigma = std(E)` on validation;
 * IEC 60076-7 comparison: the pure difference equations (ONAF passport constants, as diagnostics-service computes
   `THETA_O_CALC`) on the same minute inputs, averaged per hour;
@@ -49,15 +50,13 @@ Method in short:
 * targets: recall >= 90 %, <= 1 false alarm per month, MAE <= 1.5 degC (not met values are marked **NOT MET**).
 
 Known limitations (honest reading of the numbers below):
-* the false-alarm target is **not met** when overload episodes are counted: after a 3 h overload (K = 1.3) the oil
-  cools down for several hours, but the fixed feature set has only 3 hourly lags of `K_mean`/`theta_a`, so the
-  model cannot know that an overload happened 4-6 h ago; almost every overload episode produces one ML warning
-  episode in its tail. Outside the overload episodes and their 12 h tail the rate is within the target (see the
-  informative row). The anomaly set has ~1.3-1.8 overloads per month, far more than real operation;
-* the remaining false alarms cluster in evenings of September (top oil just below the 60 degC fan threshold,
-  fan state of previous hours is not a feature);
-* with the time split the test period is November-December (no fans), while validation (FIT) is
-  September-November; the test MAE is therefore lower than the validation MAE.
+* the false-alarm target is **not met**: about 1.2 alarms per month are measurement noise. The synthetic plant
+  follows the same equation as `theta_o_phys`, so the residual is almost only the N(0, 0.3) sensor noise averaged
+  per hour (std of E about 0.04 degC); `FIT = mean(|E|) + 4 std(|E|)` of a half-normal |E| lies at about 3.2 sigma
+  of E, and level 1 needs only one hour above FIT, which gives roughly one alarm a month by construction;
+* overloads now cause only a few alarms a year (before `theta_o_phys`: almost one per overload episode);
+* FIT (about 0.13 degC) reflects synthetic noise only; a model trained on real measurements gets its FIT from the
+  real sensor and model errors.
 """
 
 

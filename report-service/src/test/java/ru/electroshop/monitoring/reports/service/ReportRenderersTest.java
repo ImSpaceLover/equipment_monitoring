@@ -23,6 +23,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReportRenderersTest {
@@ -37,8 +38,13 @@ class ReportRenderersTest {
                         59.99, 2, 3, 1, 1),
                         new SummaryRow("TSN-2", "Рабочий ТСН-2", null, null, null, null, null, null, null, 0, 0, 0, 0)),
                 List.of(new WarningRow(1L, "TSN-1", t, 3, "rule", "THETA_H",
-                        "Температура наиболее нагретой точки обмотки", 116.4, 116.0, ">=", "active", null, null)),
-                List.of(new FailureRow(1L, "connection", "TSN-1", 3, "Нет данных по каналу", t, null, "open")),
+                        "Температура наиболее нагретой точки обмотки", 116.4, 116.0, ">=", "active", null, null),
+                        new WarningRow(2L, "TSN-2", t, 2, "ml", "ML_RESIDUAL_LEVEL",
+                                "Уровень расхождения ML-модели", 2.0, 2.0, ">=", "acknowledged", null, null)),
+                List.of(new FailureRow(1L, "connection", "TSN-1", 3,
+                        "Нет данных от АСУ ТП по TSN-1 (Эмулятор АСУ ТП (OPC UA)) более 9 с", t, null, "open"),
+                        new FailureRow(2L, "storage", null, null, "[processing] STORAGE_ERROR: disk full", t, t,
+                                "resolved")),
                 List.of(new ProtocolRow(1, "П-2026-0001", 2, "TSN-1", "INSULATION_RESISTANCE",
                         "Измерение сопротивления изоляции обмоток", LocalDate.of(2026, 12, 14), "approved")),
                 List.of(new EventRow(1L, "TSN-1", "SHORT_CIRCUIT", "Сквозное короткое замыкание", t, 19245.0)),
@@ -48,6 +54,33 @@ class ReportRenderersTest {
                         "Измерение сопротивления изоляции обмоток", "Провести испытание", LocalDate.of(2026, 12, 20),
                         "issued", eng, Instant.now())),
                 eng, Instant.now(), eng, Instant.now());
+    }
+
+    /** Equipment as ТСН-n, statuses and parameters in Russian; acceptance step 8 looks for these words in DOCX. */
+    static void assertRussian(String text) {
+        assertTrue(text.contains("ТСН-1") && text.contains("ТСН-2"), text);
+        assertTrue(text.contains("наиболее нагретой"), text);
+        assertTrue(text.contains("ML"), text);
+        assertTrue(text.contains("утверждён"), text);
+        assertTrue(text.contains("открыт") && text.contains("устранён"), text);
+        assertTrue(text.contains("ошибка записи в хранилище"), text);
+        for (String raw : List.of("TSN", "THETA_H", "ML_RESIDUAL_LEVEL", "STORAGE_ERROR", "approved", "acknowledged",
+                "resolved", "issued", "extra_test", "INSULATION_RESISTANCE", ">=")) {
+            assertFalse(text.contains(raw), raw + " in " + text);
+        }
+    }
+
+    @Test
+    void layoutTranslatesStatuses() {
+        ReportContent draft = sample();
+        draft = new ReportContent(draft.id(), "draft", draft.revision(), draft.periodFrom(), draft.periodTo(),
+                draft.modelPeriodFrom(), draft.modelPeriodTo(), draft.lastModelDay(), draft.timeBases(),
+                draft.generatedAt(), draft.equipment(), draft.summary(), draft.warnings(), draft.failures(),
+                draft.protocols(), draft.events(), draft.overdueTests(), draft.recommendations(), draft.workOrders(),
+                draft.createdBy(), draft.createdAt(), null, null);
+        String first = ReportLayout.layout(draft).stream().filter(b -> b instanceof ReportLayout.Para)
+                .map(b -> ((ReportLayout.Para) b).text()).findFirst().orElseThrow();
+        assertEquals("Статус: черновик, редакция 1. Оборудование: ТСН-1, ТСН-2.", first);
     }
 
     @Test
@@ -62,6 +95,7 @@ class ReportRenderersTest {
         reader.close();
         assertTrue(text.toString().contains("ОТЧЁТ О ДИАГНОСТИКЕ"), text.toString());
         assertTrue(text.toString().contains("Сидоров"));
+        assertRussian(text.toString());
     }
 
     @Test
@@ -75,6 +109,7 @@ class ReportRenderersTest {
             assertTrue(text.contains("ОТЧЁТ О ДИАГНОСТИКЕ ОБОРУДОВАНИЯ № 7"));
             assertTrue(text.contains("П-2026-0001"));
             assertTrue(text.contains("Рекомендуется внеочередное испытание"));
+            assertRussian(text);
         }
     }
 }

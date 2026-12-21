@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { App, Badge, Button, Card, Col, Popconfirm, Radio, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
-import { Channel, collectorApi, CommSession, Failure } from '../api/endpoints';
+import { App, Badge, Button, Card, Col, Descriptions, Popconfirm, Radio, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { EnvironmentOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Channel, collectorApi, CommSession, diagApi, Equipment, Failure } from '../api/endpoints';
 import { usePolling } from '../hooks/usePolling';
 import { useTopic } from '../hooks/useTopic';
-import { fmtAge, fmtNum, fmtTs } from '../utils/format';
+import { fmtAge, fmtNum, fmtTs, LEVEL_TAG_COLORS } from '../utils/format';
+import { eqInText, eqLabel, EVENT_TYPES, failureKindLabel, paramName, statusLabel, unitLabel } from '../utils/labels';
 
 interface SystemHealth {
   ts?: string;
@@ -25,16 +26,80 @@ const KIND_NAMES: Record<string, string> = {
   CONNECTION_LOST: 'Потеря связи',
 };
 
-const STATUS_TAG: Record<string, { color: string; text: string }> = {
-  open: { color: 'red', text: 'открыт' },
-  resolved: { color: 'orange', text: 'восстановлено, ждёт подтверждения' },
-  closed: { color: 'green', text: 'закрыт' },
-};
-
 function fmtValue(v: unknown) {
   if (typeof v === 'boolean') return v ? 'вкл' : 'выкл';
-  if (typeof v === 'string' && v.length > 40) return v.slice(0, 40) + '…';
+  if (typeof v === 'string') return eventText(v);
   return fmtNum(v, 2);
+}
+
+/** The EVENT channel carries JSON like {"type":"SHORT_CIRCUIT",...}: show the event name, not the JSON. */
+function eventText(v: string): string {
+  try {
+    const o = JSON.parse(v) as Record<string, unknown>;
+    const type = String(o.type ?? o.eventType ?? '');
+    return EVENT_TYPES[type] ?? (type ? type : 'событие');
+  } catch {
+    return v.length > 40 ? v.slice(0, 40) + '…' : v;
+  }
+}
+
+const KEY_PARAMS = ['I_HV', 'U_LV', 'TAP_POS', 'TOP_OIL', 'AMBIENT', 'FANS_ON'];
+
+/** One TSN at a glance: where it is, whether data arrives, open failures, warning level, key live values. */
+function TsnSummary({
+  eq,
+  channels,
+  openFailures,
+  warningLevel,
+}: {
+  eq: Equipment;
+  channels: Channel[];
+  openFailures: number;
+  warningLevel: number;
+}) {
+  const signals = channels.filter((c) => c.parameterCode !== 'EVENT');
+  const late = signals.filter((c) => c.status && c.status !== 'ok').length;
+  const byCode = Object.fromEntries(channels.map((c) => [c.parameterCode, c]));
+  const link =
+    channels.length === 0
+      ? { color: 'default', text: 'нет каналов' }
+      : late === 0
+        ? { color: 'green', text: 'данные поступают' }
+        : { color: 'red', text: `нет данных по ${late} из ${signals.length} каналов` };
+  return (
+    <Card
+      size="small"
+      title={
+        <Space wrap>
+          {eqLabel(eq.code)}
+          <Typography.Text type="secondary" style={{ fontWeight: 'normal' }}>
+            {eq.name}
+          </Typography.Text>
+        </Space>
+      }
+      extra={<Tag color={link.color}>{link.text}</Tag>}
+    >
+      <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+        <EnvironmentOutlined /> {eq.location ?? 'расположение не указано'}
+      </Typography.Paragraph>
+      <Space wrap size={[8, 8]} style={{ marginBottom: 8 }}>
+        {openFailures > 0 ? <Tag color="red">открытых сбоев ИС: {openFailures}</Tag> : <Tag color="green">сбоев ИС нет</Tag>}
+        <Tag color={LEVEL_TAG_COLORS[Math.min(4, warningLevel)]}>
+          {warningLevel > 0 ? `предупреждение уровня ${warningLevel}` : 'предупреждений нет'}
+        </Tag>
+      </Space>
+      <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }}>
+        {KEY_PARAMS.map((p) => {
+          const c = byCode[p];
+          return (
+            <Descriptions.Item key={p} label={paramName(p, true)}>
+              {c ? `${fmtValue(c.lastValue)} ${unitLabel(c.unit)}` : '—'}
+            </Descriptions.Item>
+          );
+        })}
+      </Descriptions>
+    </Card>
+  );
 }
 
 export default function OperatorPage() {
@@ -43,24 +108,28 @@ export default function OperatorPage() {
   const channels = usePolling(() => collectorApi.channels(), 2000);
   const failures = usePolling(() => collectorApi.failures(failStatus), 5000, [failStatus]);
   const sessions = usePolling(() => collectorApi.sessions(), 5000);
+  const equipment = usePolling(() => collectorApi.equipment(), null);
+  const warnings = usePolling(() => diagApi.warnings('open'), 10000);
   const [live, setLive] = useState<SystemHealth[]>([]);
 
   useTopic<SystemHealth>('/topic/health', (h) => {
     if (!h || typeof h !== 'object') return;
     setLive((l) => [h, ...l].slice(0, 50));
-    const where = [h.equipmentId, h.parameterCode].filter(Boolean).join(' / ');
+    const where = [h.equipmentId ? eqLabel(h.equipmentId) : null, h.parameterCode ? paramName(h.parameterCode) : null]
+      .filter(Boolean)
+      .join(' / ');
     const kind = h.kind ?? '';
     if (kind === 'RESTORED') {
       notification.success({
         message: `Связь восстановлена${where ? ': ' + where : ''}`,
-        description: h.description ?? undefined,
+        description: h.description ? eqInText(h.description) : undefined,
         placement: 'topRight',
       });
     } else {
       notification.error({
         key: `fail-${h.failureId ?? h.channelId ?? kind}`,
-        message: `Сбой ИС: ${KIND_NAMES[kind] ?? kind}${where ? ' — ' + where : ''}`,
-        description: `${h.description ?? ''} ${h.ts ? '(' + fmtTs(h.ts, true) + ')' : ''}`,
+        message: `Сбой ИС: ${KIND_NAMES[kind] ?? failureKindLabel(kind)}${where ? ' — ' + where : ''}`,
+        description: `${eqInText(h.description ?? '')} ${h.ts ? '(' + fmtTs(h.ts, true) + ')' : ''}`,
         duration: 0,
         placement: 'topRight',
       });
@@ -79,9 +148,26 @@ export default function OperatorPage() {
   const lateCount = chData.filter((c) => c.status && c.status !== 'ok').length;
   const openCount = (failures.data ?? []).filter((f) => f.status === 'open').length;
 
+  const levelOf = (code: string) =>
+    (warnings.data ?? [])
+      .filter((w) => w.equipmentId === code && w.status !== 'reset')
+      .reduce((m, w) => Math.max(m, w.level ?? 0), 0);
+
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Row gutter={16}>
+      <Row gutter={[16, 16]}>
+        {(equipment.data ?? []).map((e) => (
+          <Col xs={24} lg={12} key={e.code}>
+            <TsnSummary
+              eq={e}
+              channels={chData.filter((c) => c.equipmentCode === e.code)}
+              openFailures={(failures.data ?? []).filter((f) => f.status !== 'closed' && f.equipmentCode === e.code).length}
+              warningLevel={levelOf(e.code)}
+            />
+          </Col>
+        ))}
+      </Row>
+      <Row gutter={[16, 16]}>
         <Col xs={24} xl={15}>
           <Card
             title={
@@ -98,19 +184,20 @@ export default function OperatorPage() {
               loading={channels.loading && !channels.data}
               dataSource={chData}
               pagination={false}
+              scroll={{ x: 760 }}
               rowClassName={(r) => (r.status && r.status !== 'ok' ? 'row-late' : '')}
               columns={[
-                { title: 'ТСН', dataIndex: 'equipmentCode', width: 70 },
+                { title: 'ТСН', dataIndex: 'equipmentCode', width: 70, render: eqLabel },
                 {
                   title: 'Параметр',
                   dataIndex: 'parameterName',
                   render: (v, r) => (
-                    <Tooltip title={r.signalAddress}>
-                      {v ?? r.parameterCode} <Typography.Text type="secondary" className="mono">{r.parameterCode}</Typography.Text>
+                    <Tooltip title={r.signalAddress ? `Адрес сигнала в АСУ ТП: ${r.signalAddress}` : undefined}>
+                      {v ?? paramName(r.parameterCode)}
                     </Tooltip>
                   ),
                 },
-                { title: 'Значение', dataIndex: 'lastValue', align: 'right', render: (v, r) => `${fmtValue(v)} ${r.unit ?? ''}` },
+                { title: 'Значение', dataIndex: 'lastValue', align: 'right', render: (v, r) => `${fmtValue(v)} ${unitLabel(r.unit)}` },
                 { title: 'Метка источника', dataIndex: 'lastSourceTs', render: (v) => fmtTs(v, true) },
                 { title: 'Получено', dataIndex: 'lastReceivedAt', render: (v) => fmtTs(v, true) },
                 { title: 'Возраст', dataIndex: 'ageSeconds', align: 'right', render: (v) => fmtAge(v) },
@@ -118,7 +205,13 @@ export default function OperatorPage() {
                   title: 'Статус',
                   dataIndex: 'status',
                   render: (s) =>
-                    s === 'ok' ? <Badge status="success" text="норма" /> : s ? <Badge status="warning" text="задержка" /> : '—',
+                    s === 'ok' ? (
+                      <Badge status="success" text="норма" />
+                    ) : s ? (
+                      <Badge status={s === 'no_data' ? 'error' : 'warning'} text={statusLabel('channel', s).text} />
+                    ) : (
+                      '—'
+                    ),
                 },
               ]}
             />
@@ -132,17 +225,19 @@ export default function OperatorPage() {
               <div style={{ maxHeight: 220, overflow: 'auto' }}>
                 {live.map((h, i) => (
                   <div key={i}>
-                    <Tag color={h.kind === 'RESTORED' ? 'green' : 'red'}>{KIND_NAMES[h.kind ?? ''] ?? h.kind}</Tag>
-                    {fmtTs(h.ts, true)} {h.equipmentId ?? ''} {h.parameterCode ?? ''} {h.description ?? ''}
+                    <Tag color={h.kind === 'RESTORED' ? 'green' : 'red'}>{KIND_NAMES[h.kind ?? ''] ?? failureKindLabel(h.kind)}</Tag>
+                    {fmtTs(h.ts, true)} {h.equipmentId ? eqLabel(h.equipmentId) : ''}{' '}
+                    {h.parameterCode ? paramName(h.parameterCode) : ''} {eqInText(h.description ?? '')}
                   </div>
                 ))}
               </div>
             )}
           </Card>
-          <Card title="Сеансы связи" size="small" extra={<Button size="small" icon={<ReloadOutlined />} onClick={() => sessions.reload()} />}>
+          <Card title="Сеансы связи" size="small" extra={<Button size="small" aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => sessions.reload()} />}>
             <Table<CommSession>
               size="small"
               pagination={{ pageSize: 5, size: 'small' }}
+              scroll={{ x: 560 }}
               rowKey={(r) => String(r.id ?? `${r.connectionId}-${r.connectedAt}`)}
               dataSource={sessions.data ?? []}
               columns={[
@@ -175,21 +270,31 @@ export default function OperatorPage() {
           loading={failures.loading && !failures.data}
           dataSource={failures.data ?? []}
           pagination={{ pageSize: 10 }}
+          scroll={{ x: 1100 }}
           locale={{ emptyText: 'Сбоев нет' }}
           columns={[
             { title: '№', dataIndex: 'id', width: 60 },
-            { title: 'Вид', dataIndex: 'kind', render: (k) => <Tag color="volcano">{KIND_NAMES[k] ?? k}</Tag> },
-            { title: 'ТСН / параметр', render: (_, r) => [r.equipmentCode, r.parameterCode].filter(Boolean).join(' / ') || '—' },
-            { title: 'Канал', dataIndex: 'channelId', render: (v) => v ?? '—' },
-            { title: 'Описание', dataIndex: 'description' },
+            { title: 'Вид', dataIndex: 'kind', render: (k) => <Tag color="volcano">{KIND_NAMES[k] ?? failureKindLabel(k)}</Tag> },
+            {
+              title: 'ТСН / параметр',
+              render: (_, r) =>
+                [r.equipmentCode ? eqLabel(r.equipmentCode) : null, r.parameterCode ? paramName(r.parameterCode) : null]
+                  .filter(Boolean)
+                  .join(' / ') || '—',
+            },
+            { title: 'Описание', dataIndex: 'description', render: (v) => eqInText(v ?? '') || '—' },
             { title: 'Обнаружен', dataIndex: 'detectedAt', render: (v) => fmtTs(v, true) },
             { title: 'Восстановлен', dataIndex: 'resolvedAt', render: (v) => fmtTs(v, true) },
             {
               title: 'Статус',
               dataIndex: 'status',
-              render: (s) => <Tag color={STATUS_TAG[s]?.color}>{STATUS_TAG[s]?.text ?? s}</Tag>,
+              render: (s) => <Tag color={statusLabel('failure', s).color}>{statusLabel('failure', s).text}</Tag>,
             },
-            { title: 'Подтвердил', dataIndex: 'confirmedBy', render: (v) => v ?? '—' },
+            {
+              title: 'Подтвердил',
+              dataIndex: 'confirmedBy',
+              render: (v) => (v && typeof v === 'object' ? (v as { fullName?: string }).fullName : v) ?? '—',
+            },
             {
               title: '',
               render: (_, r) =>

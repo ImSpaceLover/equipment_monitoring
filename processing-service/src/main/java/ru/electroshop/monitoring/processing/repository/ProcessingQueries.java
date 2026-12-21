@@ -207,7 +207,7 @@ public class ProcessingQueries {
                 JOIN monitoring.event_type t ON t.id = ev.event_type_id
                 WHERE 1 = 1""");
         List<Object> args = new ArrayList<>();
-        if (equipmentId != null) {
+        if (equipmentId != null && !equipmentId.isBlank()) {
             sql.append(" AND e.code = ?");
             args.add(equipmentId);
         }

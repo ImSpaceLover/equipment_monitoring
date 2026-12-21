@@ -9,6 +9,13 @@ protocols, daily condition reports and work orders. The full task is in [docs/sp
 
 Requirements: Docker with Compose v2, ~8 GB RAM for Docker, internet access for the first build.
 
+**Windows:** install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with the
+WSL 2 backend, start it, wait until it says "Engine running", then open a **new** terminal (PowerShell or Git Bash)
+so that `docker` is on the `PATH`; `docker version` must show both Client and Server. Give WSL 2 at least 8 GB
+(Docker Desktop → Settings → Resources, or `memory=8GB` under `[wsl2]` in `%UserProfile%\.wslconfig`).
+The repository forces LF line endings (`.gitattributes`); if you cloned it before that file existed, re-checkout
+once: `git rm -rq --cached . && git reset --hard`.
+
 ```bash
 cd deploy
 docker compose up --build
@@ -45,14 +52,27 @@ the compose network; each Spring service serves its OpenAPI description at `/v3/
 
 | Login / password | Role | Main screen |
 | --- | --- | --- |
-| `operator` / `operator` | operational staff | I&C channel status, communication failures, sessions |
-| `lab` / `lab` | test laboratory staff | test schedule, protocol entry, validation remarks, PDF |
-| `engineer` / `engineer` | electroshop engineer | TSN cards, charts, warnings and explanations, reports, work orders, settings, demo scenarios |
-| `admin` / `admin` | administrator | users, audit log, backups (and all other screens) |
+| `operator` / `operator` | operational staff | summary per TSN (location, link, key values, warning level), I&C channel status, communication failures, sessions |
+| `lab` / `lab` | test laboratory staff | equipment with its location and next test, test schedule, protocol entry, validation remarks, measuring instruments, PDF |
+| `engineer` / `engineer` | electroshop engineer | TSN cards, charts, warnings, step-by-step calculation with substituted values, equipment history, reports, work orders, settings |
+| `admin` / `admin` | administrator | users, audit log, backups, system overview (and all other screens) |
+| `demo` / `demo` | scenario demonstration | starts emulator scenarios and watches the warnings they cause (read-only) |
+
+## User interface
+
+- Equipment is shown as ТСН-1 / ТСН-2; parameters, units, statuses, laboratories, audit actions and model versions
+  are shown in words (`frontend/src/utils/labels.ts`). The codes stay unchanged in the APIs.
+- **Полный расчёт** (engineer) shows every IEC 60076-7 step as formula → substituted values → result; the browser
+  recomputes each step and marks a step that does not match the server value.
+- **История оборудования** (engineer) shows the whole stored period of one TSN (charts, maximum temperatures,
+  warnings, ASU TP events, test protocols, work orders, I&C failures).
+- The ML model is explained where its results appear: a short hint on the TSN card and in the warnings feed, and
+  a «Что делает ML-модель и как читать её результаты» panel above the ML charts and in **Настройка → ML-модели**.
+- Layout works from 375 px wide: tables scroll horizontally inside their card, the header shrinks to icons.
 
 ## Demo scenarios
 
-Log in as `engineer`, open **Демо-сценарии** and start a scenario for TSN-1 or TSN-2 (or call the emulator REST
+Log in as `demo` (or `admin`), open **Демонстрация сценариев** and start a scenario for TSN-1 or TSN-2 (or call the emulator REST
 API on port 8090):
 
 | Scenario | What happens |
@@ -186,11 +206,15 @@ BUILD_HTTPS_PROXY=http://127.0.0.1:3128 docker compose -f docker-compose.yml -f 
 
 ## Известные ограничения (known limitations)
 
-- **ML false-alarm target not met.** On the labelled synthetic test set the twin meets MAE ≤ 1.5 °C (0.06 °C) and
-  recall ≥ 90 % (100 %) but gives 2.3 (TSN-1) and 2.8 (TSN-2) false alarms per month against a target of ≤ 1. Most
-  of them follow overload episodes: the fixed feature set has only three hourly lags, so the model cannot know
-  that an overload happened 4–6 h earlier. Outside overload episodes and their 12 h tail the rate is 0.8 / 0.6 per
-  month. Details and the alarm list are in [docs/ML_REPORT.md](docs/ML_REPORT.md).
+- **ML false-alarm target not met.** On the labelled synthetic test set the twin meets MAE ≤ 1.5 °C (0.03 °C) and
+  recall ≥ 90 % (100 %) but gives 1.4 (TSN-1) and 1.3 (TSN-2) false alarms per month against a target of ≤ 1.
+  About 1.2 per month is measurement noise: with Gaussian noise the spec's threshold `FIT = mean(|E|) + 4 std(|E|)`
+  lies at about 3.2 σ of E, and a level-1 warning needs only one hour above it. Overloads cause 2–3 alarms a year
+  (before the thermal-state input: 15). Details and the alarm list are in [docs/ML_REPORT.md](docs/ML_REPORT.md).
+- **ML threshold fitted to synthetic noise.** The synthetic plant follows the same IEC 60076-7 equation the model
+  integrates, so FIT is only about 0.13 °C. A model trained on real measurements (`source: measurements`) gets a
+  FIT from real sensor errors. The first ML result after a start or a data gap longer than 3 h comes after a 4 h
+  warm-up of the thermal state.
 - **Model clock restarts with the emulator.** In demo mode the model clock starts at `MODEL_START` whenever
   `asutp-emulator` starts, so restarting only the emulator replays model time that is already in the database.
   For a clean, reproducible demo restart the whole stack with `docker compose down -v && docker compose up`.

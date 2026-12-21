@@ -102,6 +102,15 @@ class CollectorIT {
         String open = rest.get().uri("/api/collector/failures?status=open").header("Authorization", operator)
                 .retrieve().body(String.class);
         assertTrue(open.contains("\"equipmentId\":\"TSN-1\"") && open.contains("\"equipmentId\":\"TSN-2\""), open);
+        // history filters: equipment and detected_at period (wall time)
+        String tsn1 = rest.get().uri("/api/collector/failures?equipmentId=TSN-1&from={f}&to={t}",
+                        Instant.now().minus(Duration.ofHours(1)), Instant.now().plus(Duration.ofHours(1)))
+                .header("Authorization", operator).retrieve().body(String.class);
+        assertTrue(tsn1.contains("\"equipmentId\":\"TSN-1\"") && !tsn1.contains("\"equipmentId\":\"TSN-2\""), tsn1);
+        assertEquals("[]", rest.get().uri("/api/collector/failures?from={f}", Instant.now().plus(Duration.ofHours(1)))
+                .header("Authorization", operator).retrieve().body(String.class));
+        assertEquals("[]", rest.get().uri("/api/collector/failures?equipmentId=NOPE")
+                .header("Authorization", operator).retrieve().body(String.class));
 
         Long id = jdbc.queryForObject("SELECT min(id) FROM system_failure WHERE status = 'open'", Long.class);
         String confirmed = rest.post().uri("/api/collector/failures/{id}/confirm", id).header("Authorization", operator)
@@ -159,6 +168,10 @@ class CollectorIT {
                 .header("Authorization", engineer).header("Content-Type", "application/json")
                 .body("{\"value\": 170000}").retrieve().body(String.class);
         assertTrue(body.contains("\"parameterCode\":\"REFERENCE_LIFE_H\""), body);
+        String passport = rest.get().uri("/api/collector/equipment/TSN-1/passport").header("Authorization", engineer)
+                .retrieve().body(String.class);
+        assertTrue(passport.contains("\"parameterName\":\"Номинальный ток обмотки ВН\"")
+                && passport.contains("\"unit\":\"A\""), passport);
         Integer rows = jdbc.queryForObject("""
                 SELECT count(*) FROM parameter_value v JOIN equipment_parameter ep ON ep.id = v.equipment_parameter_id
                 JOIN equipment e ON e.id = ep.equipment_id JOIN parameter p ON p.id = ep.parameter_id

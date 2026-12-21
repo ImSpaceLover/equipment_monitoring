@@ -2,6 +2,7 @@ package ru.electroshop.monitoring.collector.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,6 +19,7 @@ import ru.electroshop.monitoring.collector.service.FailureService;
 import ru.electroshop.monitoring.collector.service.StatusService;
 import ru.electroshop.monitoring.common.security.CurrentUser;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -57,13 +59,20 @@ public class CollectorController {
     }
 
     @GetMapping("/failures")
-    @Operation(summary = "Сбои ИС; status = open | resolved | closed | all")
+    @Operation(summary = "Сбои ИС; status = open | resolved | closed | all; equipmentId = код оборудования "
+            + "(сбои его каналов и связи с его подключением); from (вкл.) / to (искл.) по detected_at (астрономическое время)")
     public List<FailureDto> failures(@RequestParam(defaultValue = "all") String status,
+                                     @RequestParam(required = false) String equipmentId,
+                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
                                      @RequestParam(defaultValue = "200") int limit) {
         if (!STATUSES.contains(status)) {
             throw new IllegalArgumentException("status: open | resolved | closed | all");
         }
-        return queries.failures(status, clamp(limit));
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new IllegalArgumentException("from must be before to");
+        }
+        return queries.failures(status, equipmentId, from, to, clamp(limit));
     }
 
     @PostMapping("/failures/{id}/confirm")

@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from . import config, report
 from .consumer import HourlyProcessor, KafkaWorker
+from .features import FEATURES
 from .levels import DEFAULT_THRESHOLDS
 from .predict import ModelRegistry
 from .schemas import TrainRequest
@@ -97,9 +98,11 @@ class Service:
             m = active.get(tsn)
             if m and m.get("file_path") and Path(m["file_path"]).is_file():
                 try:
-                    self.registry.load_file(tsn, m["file_path"])
-                    log.info("%s: active model %s loaded", tsn, m["version"])
-                    continue
+                    bundle = self.registry.load_file(tsn, m["file_path"])
+                    if list(bundle.get("features") or []) == list(FEATURES):
+                        log.info("%s: active model %s loaded", tsn, m["version"])
+                        continue
+                    log.info("%s: active model %s uses an older feature set, retraining", tsn, m["version"])
                 except Exception as e:  # noqa: BLE001
                     log.warning("%s: cannot load %s (%s), retraining", tsn, m["file_path"], e)
             elif self.db is None and self.registry.get(tsn) is not None:

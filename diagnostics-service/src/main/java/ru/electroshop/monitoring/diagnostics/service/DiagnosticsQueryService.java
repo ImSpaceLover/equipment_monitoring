@@ -10,6 +10,7 @@ import ru.electroshop.monitoring.common.thermal.ThermalConstants;
 import ru.electroshop.monitoring.common.thermal.ThermalModel;
 import ru.electroshop.monitoring.diagnostics.domain.ExplainBuilder;
 import ru.electroshop.monitoring.diagnostics.domain.StepDetail;
+import ru.electroshop.monitoring.diagnostics.dto.DataExtentDto;
 import ru.electroshop.monitoring.diagnostics.dto.EquipmentStateDto;
 import ru.electroshop.monitoring.diagnostics.dto.ExplainDto;
 import ru.electroshop.monitoring.diagnostics.dto.MlHistoryDto;
@@ -149,11 +150,16 @@ public class DiagnosticsQueryService {
         int method = refs.mlMethodId();
         Instant[] range = range(e, ParameterCodes.ML_PREDICTED, method, from, to, hours == null ? 24 : hours);
         long bucket = bucketSeconds(range[0], range[1], 3600);
-        Map<Integer, String> calcEps = eps(e, List.of(ParameterCodes.ML_PREDICTED, ParameterCodes.ML_RESIDUAL_LEVEL));
+        Map<Integer, String> predEps = eps(e, List.of(ParameterCodes.ML_PREDICTED));
+        Map<Integer, String> levelEps = eps(e, List.of(ParameterCodes.ML_RESIDUAL_LEVEL));
         Map<Integer, String> measEps = eps(e, List.of(ParameterCodes.TOP_OIL));
         TreeMap<Instant, Map<String, Double>> rows = new TreeMap<>();
-        for (SeriesPoint p : calcValues.calcSeries(calcEps.keySet(), method, range[0], range[1], bucket)) {
-            rows.computeIfAbsent(p.ts(), t -> new HashMap<>()).put(calcEps.get(p.equipmentParameterId()), p.value());
+        for (SeriesPoint p : calcValues.calcSeries(predEps.keySet(), method, range[0], range[1], bucket)) {
+            rows.computeIfAbsent(p.ts(), t -> new HashMap<>()).put(ParameterCodes.ML_PREDICTED, p.value());
+        }
+        // a bucket of several hours (long ranges) shows the highest level reached in it, not the average
+        for (SeriesPoint p : calcValues.calcSeries(levelEps.keySet(), method, range[0], range[1], bucket, true)) {
+            rows.computeIfAbsent(p.ts(), t -> new HashMap<>()).put(ParameterCodes.ML_RESIDUAL_LEVEL, p.value());
         }
         Instant measTo = range[1].plus(Duration.ofSeconds(bucket));
         Map<Instant, Double> measured = new HashMap<>();
@@ -171,6 +177,18 @@ public class DiagnosticsQueryService {
         var model = refs.activeMlModel(e.id());
         return new MlHistoryDto(code, range[0], range[1], model.map(x -> x.version()).orElse(null),
                 model.map(x -> x.fitThreshold()).orElse(null), points);
+    }
+
+    /** First/last model-time timestamps of the thermal calculation and of the ML rows of one unit. */
+    public DataExtentDto extent(String code) {
+        EquipmentRow e = equipment(code);
+        Optional<Instant[]> thermalSpan = refs.equipmentParameterId(e.code(), ParameterCodes.THETA_H)
+                .flatMap(ep -> calcValues.extent(ep, refs.thermalMethodId()));
+        Optional<Instant[]> mlSpan = refs.equipmentParameterId(e.code(), ParameterCodes.ML_PREDICTED)
+                .flatMap(ep -> calcValues.extent(ep, refs.mlMethodId()));
+        return new DataExtentDto(e.code(), thermalSpan.map(x -> x[0]).orElse(null),
+                thermalSpan.map(x -> x[1]).orElse(null), mlSpan.map(x -> x[0]).orElse(null),
+                mlSpan.map(x -> x[1]).orElse(null));
     }
 
     /** [from, to]: explicit, or the last N model hours before the latest stored value (now() if none). */

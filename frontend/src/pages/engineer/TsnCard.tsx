@@ -1,7 +1,9 @@
+import { MlInfo } from '../../components/MlExplainer';
 import { Button, Card, Col, Progress, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
 import { CalculatorOutlined } from '@ant-design/icons';
 import { EquipmentState } from '../../api/endpoints';
 import { fmtNum, fmtUtc, LEVEL_COLORS, LEVEL_TAG_COLORS } from '../../utils/format';
+import { eqLabel, modelVersionLabel, reasonLabel } from '../../utils/labels';
 
 export default function TsnCard({
   eq,
@@ -14,7 +16,7 @@ export default function TsnCard({
   level: number;
   selected: boolean;
   onSelect: () => void;
-  onExplain: () => void;
+  onExplain?: () => void;
 }) {
   const calc = eq.thetaOSource === 'calculated';
   const pct = eq.remainingLifePct;
@@ -29,7 +31,7 @@ export default function TsnCard({
       style={{ borderTop: `4px solid ${LEVEL_COLORS[Math.min(4, Math.max(0, level))]}`, outline: selected ? '2px solid #1f5fa8' : undefined }}
       title={
         <Space>
-          <span>{eq.code}</span>
+          <span>{eqLabel(eq.code)}</span>
           <Typography.Text type="secondary" style={{ fontWeight: 'normal' }}>
             {eq.name}
           </Typography.Text>
@@ -40,21 +42,23 @@ export default function TsnCard({
           <Tag color={LEVEL_TAG_COLORS[Math.min(4, Math.max(0, level))]} style={{ fontWeight: 600 }}>
             {level > 0 ? `Предупреждение: уровень ${level}` : 'Норма'}
           </Tag>
-          <Button
-            size="small"
-            icon={<CalculatorOutlined />}
-            onClick={(e) => {
-              e.stopPropagation();
-              onExplain();
-            }}
-          >
-            Полный расчёт
-          </Button>
+          {onExplain && (
+            <Button
+              size="small"
+              icon={<CalculatorOutlined />}
+              onClick={(e) => {
+                e.stopPropagation();
+                onExplain();
+              }}
+            >
+              Полный расчёт
+            </Button>
+          )}
         </Space>
       }
     >
       <Row gutter={[12, 12]}>
-        <Col span={8}>
+        <Col xs={12} sm={8}>
           <Statistic
             title={
               <span>
@@ -70,7 +74,7 @@ export default function TsnCard({
             suffix="°C"
           />
         </Col>
-        <Col span={8}>
+        <Col xs={12} sm={8}>
           <Statistic
             title="Наиб. нагретая точка θh"
             value={fmtNum(eq.thetaH, 1)}
@@ -78,13 +82,13 @@ export default function TsnCard({
             valueStyle={{ color: (eq.thetaH ?? 0) >= 120 ? '#a8071a' : (eq.thetaH ?? 0) >= 110 ? '#f5222d' : undefined }}
           />
         </Col>
-        <Col span={8}>
+        <Col xs={12} sm={8}>
           <Statistic title="Скорость старения V" value={fmtNum(eq.V, 2)} valueStyle={{ color: (eq.V ?? 0) > 1 ? '#fa8c16' : undefined }} />
         </Col>
-        <Col span={8}>
+        <Col xs={12} sm={8}>
           <Statistic title="Износ L" value={fmtNum(eq.L, 0)} suffix="мин" />
         </Col>
-        <Col span={16}>
+        <Col xs={24} sm={16}>
           <div style={{ color: 'rgba(0,0,0,.45)', fontSize: 14 }}>Остаточный ресурс</div>
           <div style={{ fontSize: 20 }}>
             {fmtNum(eq.remainingLifeH, 0)} ч <Typography.Text type="secondary">({fmtNum(pct, 2)} %)</Typography.Text>
@@ -103,17 +107,18 @@ export default function TsnCard({
             <span>
               ML-расхождение:{' '}
               <Tag color={LEVEL_TAG_COLORS[Math.min(4, Math.max(0, mlLevel ?? 0))]}>уровень {mlLevel ?? '—'}</Tag>
-              E = {fmtNum(eq.ml?.E, 2)} °C {eq.ml?.fit != null && <>(FIT {fmtNum(eq.ml.fit, 2)})</>}
+              E = {fmtNum(eq.ml?.E, 2)} °C {eq.ml?.fit != null && <>(порог FIT {fmtNum(eq.ml.fit, 2)} °C)</>}{' '}
+              <MlInfo fit={eq.ml?.fit} />
             </span>
             {t.I_HV && <span>I ВН: {fmtNum(t.I_HV.value, 0)} А</span>}
             {(t.AMBIENT || eq.ambient != null) && <span>Воздух: {fmtNum(t.AMBIENT?.value ?? eq.ambient, 1)} °C</span>}
             {t.FANS_ON && <span>Вентиляторы: {t.FANS_ON.value ? 'вкл' : 'выкл'}</span>}
-            {t.TOP_OIL?.validity === 'invalid' && <Tag color="red">TopOil недостоверно ({t.TOP_OIL.reasonCode ?? '?'})</Tag>}
+            {t.TOP_OIL?.validity === 'invalid' && <Tag color="red">Температура масла недостоверна: {reasonLabel(t.TOP_OIL.reasonCode)}</Tag>}
           </Space>
         </Col>
         <Col span={24}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Расчёт на {fmtUtc(eq.ts)} (время модели){eq.ml?.modelVersion ? ` · ML ${eq.ml.modelVersion}` : ''}
+            Расчёт на {fmtUtc(eq.ts)} (время модели){eq.ml?.modelVersion ? ` · ML-модель ${modelVersionLabel(eq.ml.modelVersion)}` : ''}
           </Typography.Text>
         </Col>
       </Row>

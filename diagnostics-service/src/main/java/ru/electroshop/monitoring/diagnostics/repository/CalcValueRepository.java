@@ -64,6 +64,19 @@ public class CalcValueRepository {
                 Timestamp.from(ts)).stream().findFirst();
     }
 
+    /** First and last ts of the calc_value rows of one equipment parameter and method (empty if none). */
+    public Optional<Instant[]> extent(int epId, int methodId) {
+        Optional<Instant> first = jdbc.query("""
+                SELECT ts FROM calc_value WHERE equipment_parameter_id = ? AND method_id = ?
+                ORDER BY ts ASC LIMIT 1
+                """, (rs, i) -> rs.getTimestamp(1).toInstant(), epId, methodId).stream().findFirst();
+        if (first.isEmpty()) {
+            return Optional.empty();
+        }
+        Instant last = valueAtOrBefore(epId, methodId, null).map(TimedValue::ts).orElse(first.get());
+        return Optional.of(new Instant[]{first.get(), last});
+    }
+
     /** Value exactly at ts. */
     public Optional<Double> valueAt(int epId, int methodId, Instant ts) {
         return jdbc.query("SELECT value FROM calc_value WHERE equipment_parameter_id = ? AND method_id = ? AND ts = ?",
@@ -73,16 +86,23 @@ public class CalcValueRepository {
     /** calc_value series averaged into buckets of bucketSeconds, [from, to]. */
     public List<SeriesPoint> calcSeries(Collection<Integer> epIds, int methodId, Instant from, Instant to,
                                         long bucketSeconds) {
+        return calcSeries(epIds, methodId, from, to, bucketSeconds, false);
+    }
+
+    /** calc_value series in buckets of bucketSeconds, [from, to]: average, or maximum (levels) if max. */
+    public List<SeriesPoint> calcSeries(Collection<Integer> epIds, int methodId, Instant from, Instant to,
+                                        long bucketSeconds, boolean max) {
         if (epIds.isEmpty()) {
             return List.of();
         }
         String in = epIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+        String agg = max ? "max(value)" : "avg(value)";
         return jdbc.query("""
-                SELECT to_timestamp(floor(extract(epoch FROM ts) / ?) * ?) AS b, equipment_parameter_id, avg(value)
+                SELECT to_timestamp(floor(extract(epoch FROM ts) / ?) * ?) AS b, equipment_parameter_id, %s
                 FROM calc_value
                 WHERE equipment_parameter_id IN (%s) AND method_id = ? AND ts >= ? AND ts <= ?
                 GROUP BY b, equipment_parameter_id ORDER BY b
-                """.formatted(in), (rs, i) -> new SeriesPoint(rs.getTimestamp(1).toInstant(), rs.getInt(2),
+                """.formatted(agg, in), (rs, i) -> new SeriesPoint(rs.getTimestamp(1).toInstant(), rs.getInt(2),
                 rs.getDouble(3)), bucketSeconds, bucketSeconds, methodId, Timestamp.from(from), Timestamp.from(to));
     }
 

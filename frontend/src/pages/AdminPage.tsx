@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Card, DatePicker, Form, Input, Modal, Select, Space, Switch, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, DatePicker, Form, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography } from 'antd';
 import { CloudDownloadOutlined, DatabaseOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
 import { AuditEntry, authApi, Backup, Role, User } from '../api/endpoints';
 import { usePolling } from '../hooks/usePolling';
-import { fmtNum, fmtTs, ROLE_NAMES } from '../utils/format';
+import { dayjs, fmtNum, fmtTs } from '../utils/format';
+import {
+  AUDIT_ACTIONS,
+  auditActionLabel,
+  fieldLabel,
+  fmtField,
+  objectTypeLabel,
+  ROLE_LABELS as ROLE_NAMES,
+  roleLabel,
+  statusLabel,
+} from '../utils/labels';
 
 function userRole(u: User) {
   return (u.roleCode ?? u.role ?? '').toUpperCase();
@@ -58,7 +68,7 @@ function UsersTab() {
         <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
           Новый пользователь
         </Button>
-        <Button icon={<ReloadOutlined />} onClick={() => users.reload()} />
+        <Button aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => users.reload()} />
       </Space>
       <Table<User>
         size="small"
@@ -69,9 +79,11 @@ function UsersTab() {
         columns={[
           { title: 'Логин', dataIndex: 'login' },
           { title: 'ФИО', dataIndex: 'fullName' },
-          { title: 'Роль', render: (_, u) => u.roleName ?? ROLE_NAMES[userRole(u)] ?? userRole(u) },
+          { title: 'Роль', render: (_, u) => u.roleName ?? roleLabel(userRole(u)) },
           { title: 'Активен', render: (_, u) => (userActive(u) ? <Tag color="green">да</Tag> : <Tag>нет</Tag>) },
-          { title: 'Создан', dataIndex: 'createdAt', render: (v) => fmtTs(v) },
+          ...((users.data ?? []).some((u) => u.createdAt)
+            ? [{ title: 'Создан', dataIndex: 'createdAt', render: (v: unknown) => fmtTs(v) }]
+            : []),
           { title: '', render: (_, u) => <Button size="small" onClick={() => open(u)}>Изменить</Button> },
         ]}
       />
@@ -109,6 +121,100 @@ function UsersTab() {
   );
 }
 
+const DETAIL_VALUES: Record<string, string> = {
+  'wrong password': 'неверный пароль',
+  'unknown user': 'неизвестный пользователь',
+  'user disabled': 'пользователь заблокирован',
+  inactive: 'пользователь заблокирован',
+};
+
+/** Audit details as "field: value" lines, never as JSON. */
+function AuditDetails({ value }: { value: unknown }) {
+  if (value == null || value === '') return <>—</>;
+  let obj: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      obj = JSON.parse(value);
+    } catch {
+      return <>{value}</>;
+    }
+  }
+  if (!obj || typeof obj !== 'object') return <>{String(obj)}</>;
+  const entries = Object.entries(obj as Record<string, unknown>).filter(([k]) => !/(^id$|Id$)/.test(k));
+  if (!entries.length) return <>—</>;
+  return (
+    <span style={{ fontSize: 12 }}>
+      {entries.map(([k, v]) => (
+        <div key={k}>
+          <Typography.Text type="secondary">{fieldLabel(k)}:</Typography.Text>{' '}
+          {typeof v === 'string' && DETAIL_VALUES[v] ? DETAIL_VALUES[v] : fmtField(k, v)}
+        </div>
+      ))}
+    </span>
+  );
+}
+
+/** Services, users and backups at a glance. */
+function SystemTab() {
+  const services = usePolling(() => authApi.system(), 15000);
+  const users = usePolling(() => authApi.users(), null);
+  const backups = usePolling(() => authApi.backups(), null);
+  const failed = usePolling(
+    () => authApi.audit({ action: 'LOGIN_FAILED', from: dayjs().subtract(1, 'day').toISOString(), page: 0, size: 1 }),
+    60000,
+  );
+  const list = services.data ?? [];
+  const down = list.filter((s) => s.status !== 'UP').length;
+  const lastBackup = [...(backups.data ?? [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+  return (
+    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      <Row gutter={[16, 16]}>
+        <Col xs={12} md={6}>
+          <Statistic
+            title="Сервисы"
+            value={list.length ? `${list.length - down} из ${list.length}` : '—'}
+            suffix={list.length ? 'работают' : undefined}
+            valueStyle={{ color: down ? '#f5222d' : undefined }}
+          />
+        </Col>
+        <Col xs={12} md={6}>
+          <Statistic
+            title="Активные пользователи"
+            value={(users.data ?? []).filter((u) => u.isActive ?? u.active ?? true).length}
+          />
+        </Col>
+        <Col xs={12} md={6}>
+          <Statistic title="Неудачных входов за сутки" value={failed.data?.total ?? '—'} />
+        </Col>
+        <Col xs={12} md={6}>
+          <Statistic title="Последняя резервная копия" value={lastBackup ? fmtTs(lastBackup.createdAt as string) : 'нет'} />
+        </Col>
+      </Row>
+      {services.error ? (
+        <Alert type="warning" showIcon message="Состояние сервисов недоступно" description="Шлюз не ответил на запрос состояния." />
+      ) : (
+        <Table
+          size="small"
+          rowKey="service"
+          loading={services.loading && !services.data}
+          dataSource={list}
+          pagination={false}
+          scroll={{ x: 600 }}
+          columns={[
+            { title: 'Сервис', render: (_, r) => r.title ?? r.service },
+            {
+              title: 'Состояние',
+              dataIndex: 'status',
+              render: (v) => <Tag color={statusLabel('service', v).color}>{statusLabel('service', v).text}</Tag>,
+            },
+            { title: 'Время ответа, мс', dataIndex: 'responseMs', align: 'right', render: (v) => fmtNum(v, 0) },
+          ]}
+        />
+      )}
+    </Space>
+  );
+}
+
 function AuditTab() {
   const [filters, setFilters] = useState<{ range?: [Dayjs, Dayjs] | null; user?: string; action?: string }>({});
   const [page, setPage] = useState(1);
@@ -141,11 +247,18 @@ function AuditTab() {
         <Form.Item name="range" label="Период">
           <DatePicker.RangePicker showTime format="DD.MM.YYYY HH:mm" />
         </Form.Item>
-        <Form.Item name="user" label="Пользователь">
+        <Form.Item name="user" label="Логин">
           <Input allowClear style={{ width: 140 }} />
         </Form.Item>
         <Form.Item name="action" label="Действие">
-          <Input allowClear style={{ width: 160 }} />
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder="любое"
+            style={{ width: 260 }}
+            options={Object.entries(AUDIT_ACTIONS).map(([value, label]) => ({ value, label }))}
+          />
         </Form.Item>
         <Button type="primary" htmlType="submit">
           Найти
@@ -156,6 +269,7 @@ function AuditTab() {
         rowKey="id"
         loading={audit.loading}
         dataSource={audit.data?.items ?? []}
+        scroll={{ x: 1000 }}
         pagination={
           audit.data?.paged
             ? {
@@ -172,19 +286,17 @@ function AuditTab() {
         }
         columns={[
           { title: 'Время', dataIndex: 'ts', width: 170, render: (v) => fmtTs(v, true) },
-          { title: 'Пользователь', render: (_, r) => `${r.userLogin ?? ''}${r.userFullName ? ' (' + r.userFullName + ')' : ''}` },
-          { title: 'Действие', dataIndex: 'action', render: (v) => <Tag>{v}</Tag> },
-          { title: 'Объект', render: (_, r) => [r.objectType, r.objectId].filter((x) => x != null && x !== '').join(' #') },
+          { title: 'Пользователь', render: (_, r) => r.userFullName ?? r.userLogin ?? '—' },
           {
-            title: 'Подробности',
-            dataIndex: 'details',
-            render: (v) =>
-              v == null ? '—' : (
-                <Typography.Text className="mono" style={{ fontSize: 12 }} ellipsis={{ tooltip: typeof v === 'string' ? v : JSON.stringify(v) }}>
-                  {typeof v === 'string' ? v : JSON.stringify(v)}
-                </Typography.Text>
-              ),
+            title: 'Действие',
+            dataIndex: 'action',
+            render: (v) => <Tag color={String(v).endsWith('FAILED') ? 'red' : undefined}>{auditActionLabel(v)}</Tag>,
           },
+          {
+            title: 'Объект',
+            render: (_, r) => (r.objectType ? `${objectTypeLabel(r.objectType)}${r.objectId != null ? ' № ' + r.objectId : ''}` : '—'),
+          },
+          { title: 'Подробности', dataIndex: 'details', render: (v) => <AuditDetails value={v} /> },
         ]}
       />
     </>
@@ -211,7 +323,7 @@ function BackupsTab() {
         <Button type="primary" icon={<DatabaseOutlined />} loading={running} onClick={run}>
           Создать резервную копию
         </Button>
-        <Button icon={<ReloadOutlined />} onClick={() => backups.reload()} />
+        <Button aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => backups.reload()} />
       </Space>
       <Table<Backup>
         size="small"
@@ -250,6 +362,7 @@ export default function AdminPage() {
       <Tabs
         destroyOnHidden
         items={[
+          { key: 'system', label: 'Состояние системы', children: <SystemTab /> },
           { key: 'users', label: 'Пользователи', children: <UsersTab /> },
           { key: 'audit', label: 'Журнал аудита', children: <AuditTab /> },
           { key: 'backups', label: 'Резервные копии', children: <BackupsTab /> },

@@ -11,6 +11,7 @@ const LabPage = lazy(() => import('./pages/lab/LabPage'));
 const EngineerPage = lazy(() => import('./pages/engineer/EngineerPage'));
 const ReportsPage = lazy(() => import('./pages/engineer/ReportsPage'));
 const SettingsPage = lazy(() => import('./pages/engineer/SettingsPage'));
+const HistoryPage = lazy(() => import('./pages/engineer/HistoryPage'));
 const AdminPage = lazy(() => import('./pages/AdminPage'));
 const DemoPage = lazy(() => import('./pages/DemoPage'));
 
@@ -45,9 +46,10 @@ export default function App() {
         <Route path="/lab" element={<Guard roles={['LAB']}><Suspense fallback={fallback}><LabPage /></Suspense></Guard>} />
         <Route path="/engineer" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><EngineerPage /></Suspense></Guard>} />
         <Route path="/engineer/reports" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><ReportsPage /></Suspense></Guard>} />
+        <Route path="/engineer/history" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><HistoryPage /></Suspense></Guard>} />
         <Route path="/engineer/settings" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><SettingsPage /></Suspense></Guard>} />
         <Route path="/admin" element={<Guard roles={['ADMIN']}><Suspense fallback={fallback}><AdminPage /></Suspense></Guard>} />
-        <Route path="/demo" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><DemoPage /></Suspense></Guard>} />
+        <Route path="/demo" element={<Guard roles={['DEMO']}><Suspense fallback={fallback}><DemoPage /></Suspense></Guard>} />
         <Route path="*" element={<Result status="404" title="Страница не найдена" />} />
       </Route>
     </Routes>
