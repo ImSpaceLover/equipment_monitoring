@@ -7,41 +7,43 @@ import { eqLabel, modelVersionLabel, reasonLabel } from '../../utils/labels';
 
 export default function TsnCard({
   eq,
-  level,
+  summary,
   selected,
   onSelect,
   onExplain,
 }: {
   eq: EquipmentState;
-  level: number;
+  summary?: { level: number; acknowledged: number; mlAcknowledged: boolean };
   selected: boolean;
   onSelect: () => void;
   onExplain?: () => void;
 }) {
+  const level = Math.min(4, Math.max(0, summary?.level ?? 0));
+  const color = !summary ? '#94a3b8' : level > 0 ? LEVEL_COLORS[level] : summary.acknowledged ? '#3976bb' : LEVEL_COLORS[0];
   const calc = eq.thetaOSource === 'calculated';
   const pct = eq.remainingLifePct;
   const mlLevel = eq.ml?.level ?? null;
   const t = eq.telemetry ?? {};
   return (
     <Card
-      className="tsn-card"
+      className={selected ? 'tsn-card selected' : 'tsn-card'}
       data-testid={`tsn-card-${eq.code}`}
       hoverable
       onClick={onSelect}
-      style={{ borderTop: `4px solid ${LEVEL_COLORS[Math.min(4, Math.max(0, level))]}`, outline: selected ? '2px solid #1f5fa8' : undefined }}
+      style={{ borderTop: `4px solid ${color}` }}
       title={
-        <Space>
-          <span>{eqLabel(eq.code)}</span>
-          <Typography.Text type="secondary" style={{ fontWeight: 'normal' }}>
-            {eq.name}
-          </Typography.Text>
+        <Space wrap>
+          <button type="button" className="unit-select" aria-pressed={selected} onClick={onSelect}>
+            {eqLabel(eq.code)}
+          </button>
+          {!summary ? <Tag>Статус уточняется</Tag> : level > 0 ? (
+            <Tag color={LEVEL_TAG_COLORS[level]}>Активно · уровень {level}</Tag>
+          ) : !summary.acknowledged && <Tag color="green">Нет активных</Tag>}
+          {!!summary?.acknowledged && <Tag color="blue">Квитировано · {summary.acknowledged}</Tag>}
         </Space>
       }
       extra={
-        <Space>
-          <Tag color={LEVEL_TAG_COLORS[Math.min(4, Math.max(0, level))]} style={{ fontWeight: 600 }}>
-            {level > 0 ? `Предупреждение: уровень ${level}` : 'Норма'}
-          </Tag>
+        <>
           {onExplain && (
             <Button
               size="small"
@@ -54,9 +56,10 @@ export default function TsnCard({
               Полный расчёт
             </Button>
           )}
-        </Space>
+        </>
       }
     >
+      <div className="unit-name">{eq.name}</div>
       <Row gutter={[12, 12]}>
         <Col xs={12} sm={8}>
           <Statistic
@@ -76,7 +79,7 @@ export default function TsnCard({
         </Col>
         <Col xs={12} sm={8}>
           <Statistic
-            title="Наиб. нагретая точка θh"
+            title="Горячая точка θh"
             value={fmtNum(eq.thetaH, 1)}
             suffix="°C"
             valueStyle={{ color: (eq.thetaH ?? 0) >= 120 ? '#a8071a' : (eq.thetaH ?? 0) >= 110 ? '#f5222d' : undefined }}
@@ -89,7 +92,7 @@ export default function TsnCard({
           <Statistic title="Износ L" value={fmtNum(eq.L, 0)} suffix="мин" />
         </Col>
         <Col xs={24} sm={16}>
-          <div style={{ color: 'rgba(0,0,0,.45)', fontSize: 14 }}>Остаточный ресурс</div>
+          <div className="hint">Остаточный ресурс</div>
           <div style={{ fontSize: 20 }}>
             {fmtNum(eq.remainingLifeH, 0)} ч <Typography.Text type="secondary">({fmtNum(pct, 2)} %)</Typography.Text>
           </div>
@@ -105,8 +108,10 @@ export default function TsnCard({
         <Col span={24}>
           <Space wrap size={[16, 4]}>
             <span>
-              ML-расхождение:{' '}
-              <Tag color={LEVEL_TAG_COLORS[Math.min(4, Math.max(0, mlLevel ?? 0))]}>уровень {mlLevel ?? '—'}</Tag>
+              Расхождение ML{' '}
+              <Tag color={summary?.mlAcknowledged ? 'blue' : mlLevel == null ? 'default' : LEVEL_TAG_COLORS[mlLevel]}>
+                {mlLevel == null ? 'нет расчёта' : `уровень ${mlLevel}`}{summary?.mlAcknowledged && ' · квитировано'}
+              </Tag>
               E = {fmtNum(eq.ml?.E, 2)} °C {eq.ml?.fit != null && <>(порог FIT {fmtNum(eq.ml.fit, 2)} °C)</>}{' '}
               <MlInfo fit={eq.ml?.fit} />
             </span>

@@ -1,3 +1,4 @@
+import type { EChartsInstance } from 'echarts-for-react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { LineChart } from 'echarts/charts';
@@ -11,7 +12,7 @@ import {
 import { CanvasRenderer } from 'echarts/renderers';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, MarkLineComponent, CanvasRenderer]);
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SeriesPoint } from '../api/endpoints';
 import { moscowTime, fmtMsk, PARAM_NAMES } from '../utils/format';
 
@@ -39,6 +40,18 @@ export default function TimeChart({
   markLines?: { y: number; label: string; color?: string }[];
   loading?: boolean;
 }) {
+  // The wrapper skips its first resize, which can coincide with a real viewport change during startup.
+  const [chart, setChart] = useState<EChartsInstance>();
+  useEffect(() => {
+    if (!chart) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (width > 0 && !chart.isDisposed() && Math.abs(chart.getWidth() - width) >= 1) chart.resize({ width });
+    });
+    observer.observe(chart.getDom());
+    return () => observer.disconnect();
+  }, [chart]);
+
   const option = useMemo(
     () => ({
       animation: false,
@@ -51,7 +64,7 @@ export default function TimeChart({
       xAxis: {
         type: 'time',
         axisPointer: { label: { formatter: ({ value }: { value: number }) => fmtMsk(value) } },
-        axisLabel: { formatter: (v: number) => moscowTime(v).format('DD.MM HH:mm') },
+        axisLabel: { hideOverlap: true, formatter: (v: number) => moscowTime(v).format('DD.MM HH:mm') },
       },
       yAxis: yNames.map((n, i) => ({ type: 'value', name: n, scale: true, position: i === 0 ? 'left' : 'right', splitLine: { show: i === 0 } })),
       dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8, labelFormatter: (v: number) => fmtMsk(v) }],
@@ -81,5 +94,8 @@ export default function TimeChart({
     }),
     [series, yNames, markLines],
   );
-  return <ReactEChartsCore echarts={echarts} option={option} style={{ height }} notMerge lazyUpdate showLoading={loading} />;
+  return (
+    <ReactEChartsCore echarts={echarts} option={option} style={{ height }} notMerge lazyUpdate
+      autoResize={false} onChartReady={setChart} showLoading={loading} />
+  );
 }

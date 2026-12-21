@@ -113,9 +113,9 @@ public class DiagnosticsController {
     @Operation(summary = "Acknowledge a warning (ENGINEER, OPERATOR, ADMIN)")
     @PostMapping("/warnings/{id}/ack")
     @PreAuthorize("hasAnyRole('ENGINEER','OPERATOR','ADMIN')")
-    public WarningDto ack(@PathVariable long id) {
+    public WarningDto ack(@PathVariable long id, @RequestParam(required = false) Integer expectedLevel) {
         MonitoringPrincipal p = CurrentUser.require();
-        return warnings.acknowledge(id, p.userId(), p.login());
+        return warnings.acknowledge(id, p.userId(), p.login(), expectedLevel);
     }
 
     @GetMapping("/rules")

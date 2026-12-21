@@ -5,7 +5,7 @@ import { emulatorApi } from '../api/endpoints';
 import { asArray } from '../api/client';
 import { usePolling } from '../hooks/usePolling';
 import { fmtNum, fmtMsk } from '../utils/format';
-import { diagApi, Warning } from '../api/endpoints';
+import { useWarnings } from '../hooks/useWarnings';
 import WarningsFeed from './engineer/WarningsFeed';
 import { eqInText, eqLabel, paramName, paramUnit } from '../utils/labels';
 
@@ -106,8 +106,7 @@ export default function DemoPage() {
   const scenarios = usePolling(async () => normalizeScenarios(await emulatorApi.scenarios().catch(() => null)), 3000);
   const state = usePolling(() => emulatorApi.state() as Promise<EmulatorState>, 2000);
   const [busy, setBusy] = useState<string | null>(null);
-  const [wStatus, setWStatus] = useState<'open' | 'all'>('open');
-  const warnings = usePolling(() => diagApi.warnings(wStatus).catch(() => [] as Warning[]), 5000, [wStatus]);
+  const feed = useWarnings(5000);
 
   const act = async (name: string, start: boolean) => {
     setBusy(name);
@@ -197,11 +196,7 @@ export default function DemoPage() {
       </Card>
       <WarningsFeed
         title="Предупреждения, вызванные сценариями"
-        warnings={warnings.data ?? []}
-        loading={warnings.loading && !warnings.data}
-        status={wStatus}
-        onStatus={setWStatus}
-        onChanged={() => void warnings.reload()}
+        feed={feed}
         canAck={false}
       />
       <Card title="Состояние эмулятора" size="small">

@@ -33,6 +33,7 @@ import {
   Warning,
   WorkOrder,
 } from '../../api/endpoints';
+import { isMlWarning } from '../../hooks/useWarnings';
 import { usePolling } from '../../hooks/usePolling';
 import TimeChart from '../../components/TimeChart';
 import { moscowTime, pickerTime, fromPicker, fmtDate, fmtNum, fmtTs, fmtMsk, LEVEL_TAG_COLORS } from '../../utils/format';
@@ -321,10 +322,11 @@ export default function HistoryPage() {
                       title: 'Параметр',
                       render: (_, r) => r.parameterName ?? paramName(r.ruleCode),
                     },
-                    { title: 'Значение', dataIndex: 'value', align: 'right', render: (v, r) => (r.source === 'ml' ? `ур. ${fmtNum(v, 0)}` : fmtNum(v, 2)) },
-                    { title: 'Уставка', dataIndex: 'setpoint', align: 'right', render: (v, r) => (r.source === 'ml' ? `ур. ${fmtNum(v, 0)}` : fmtNum(v, 2)) },
+                    { title: 'Значение', dataIndex: 'value', align: 'right', render: (v, r) => (isMlWarning(r) ? `ур. ${fmtNum(v, 0)}` : fmtNum(v, 2)) },
+                    { title: 'Уставка', dataIndex: 'setpoint', align: 'right', render: (v, r) => (isMlWarning(r) ? `ур. ${fmtNum(v, 0)}` : fmtNum(v, 2)) },
                     { title: 'Состояние', dataIndex: 'status', render: (v) => <Tagged t={statusLabel('warning', v)} /> },
-                    { title: 'Квитировал', dataIndex: 'ackUser', render: (v) => v ?? '—' },
+                    { title: 'Квитировал', render: (_, r) => r.status !== 'active' && r.ackUser ? r.ackUser : '—' },
+                    { title: 'Квитирование (реальное время)', render: (_, r) => r.status !== 'active' ? fmtMsk(r.ackAt) : '—' },
                   ]}
                 />
               ),

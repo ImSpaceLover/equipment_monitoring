@@ -65,7 +65,7 @@ public class DiagnosticsQueryService {
     }
 
     private EquipmentStateDto state(EquipmentRow e) {
-        int level = warningQueries.maxOpenLevel(e.id());
+        int level = warningQueries.maxActiveLevel(e.id());
         EquipmentStateDto.MlState ml = mlState(e);
         Optional<ThermalCalc> mem = thermal.latest(e.code());
         if (mem.isPresent()) {

@@ -216,6 +216,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   ROLE_UPDATE: 'Изменение роли',
   BACKUP: 'Резервное копирование',
   BACKUP_CREATE: 'Резервное копирование',
+  SQL_QUERY: 'Чтение данных через SQL',
+  SQL_QUERY_FAILED: 'Ошибка запроса SQL',
   BACKUP_DOWNLOAD: 'Скачивание резервной копии',
   CONFIRM_FAILURE: 'Подтверждение устранения сбоя',
   WARNING_ACK: 'Квитирование предупреждения',
@@ -259,6 +261,7 @@ export const OBJECT_TYPES: Record<string, string> = {
   EQUIPMENT_PARAMETER: 'Паспортное значение',
   SCHEDULE: 'График испытаний',
   EQUIPMENT_TEST_TYPE: 'График испытаний',
+  DATABASE: 'База данных',
   BACKUP: 'Резервная копия',
   ML_MODEL: 'ML-модель',
 };
@@ -329,6 +332,7 @@ export function humanize(s: string): string {
 
 // ---------- field names of API objects (generic views: report preview, explain, history) ----------
 export const FIELD_LABELS: Record<string, string> = {
+  table: 'Таблица', rowCount: 'Количество строк',
   equipmentId: 'ТСН', equipmentCode: 'ТСН', equipment: 'Оборудование', equipmentName: 'Наименование',
   ts: 'Время', raisedAt: 'Возникло', ackAt: 'Квитировано', resetAt: 'Сброшено', detectedAt: 'Обнаружено',
   resolvedAt: 'Восстановлено', confirmedAt: 'Подтверждено', createdAt: 'Создан', approvedAt: 'Утверждён',

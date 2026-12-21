@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { App, Badge, Button, Card, Col, Descriptions, Popconfirm, Radio, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Card, Checkbox, Col, Descriptions, Popconfirm, Radio, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { EnvironmentOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Channel, collectorApi, CommSession, diagApi, Equipment, Failure } from '../api/endpoints';
+import { Channel, collectorApi, CommSession, Equipment, Failure } from '../api/endpoints';
+import { useWarnings, warningSummary } from '../hooks/useWarnings';
 import { usePolling } from '../hooks/usePolling';
 import { useTopic } from '../hooks/useTopic';
 import { fmtAge, fmtNum, fmtTs, LEVEL_TAG_COLORS } from '../utils/format';
@@ -50,22 +51,25 @@ function TsnSummary({
   eq,
   channels,
   openFailures,
-  warningLevel,
+  summary,
+  channelError,
 }: {
   eq: Equipment;
   channels: Channel[];
-  openFailures: number;
-  warningLevel: number;
+  openFailures?: number;
+  summary?: ReturnType<typeof warningSummary>;
+  channelError: boolean;
 }) {
   const signals = channels.filter((c) => c.parameterCode !== 'EVENT');
   const late = signals.filter((c) => c.status && c.status !== 'ok').length;
   const byCode = Object.fromEntries(channels.map((c) => [c.parameterCode, c]));
-  const link =
-    channels.length === 0
+  const link = channelError
+    ? { color: 'orange', text: 'статус каналов неизвестен' }
+    : signals.length === 0
       ? { color: 'default', text: 'нет каналов' }
       : late === 0
         ? { color: 'green', text: 'данные поступают' }
-        : { color: 'red', text: `нет данных по ${late} из ${signals.length} каналов` };
+        : { color: 'red', text: `Проблемные каналы · ${late} из ${signals.length}` };
   return (
     <Card
       size="small"
@@ -83,17 +87,19 @@ function TsnSummary({
         <EnvironmentOutlined /> {eq.location ?? 'расположение не указано'}
       </Typography.Paragraph>
       <Space wrap size={[8, 8]} style={{ marginBottom: 8 }}>
-        {openFailures > 0 ? <Tag color="red">открытых сбоев ИС: {openFailures}</Tag> : <Tag color="green">сбоев ИС нет</Tag>}
-        <Tag color={LEVEL_TAG_COLORS[Math.min(4, warningLevel)]}>
-          {warningLevel > 0 ? `предупреждение уровня ${warningLevel}` : 'предупреждений нет'}
-        </Tag>
+        {openFailures == null ? <Tag>Сбои уточняются</Tag> : openFailures > 0 ? <Tag color="red">открытых сбоев ИС: {openFailures}</Tag> : <Tag color="green">сбоев ИС нет</Tag>}
+        {!summary ? <Tag>Статус предупреждений неизвестен</Tag> : summary.level > 0 ? (
+          <Tag color={LEVEL_TAG_COLORS[Math.min(4, summary.level)]}>Активно · уровень {summary.level}</Tag>
+        ) : !summary.acknowledged && <Tag color="green">Нет активных предупреждений</Tag>}
+        {!!summary?.acknowledged && <Tag color="blue">Квитировано · {summary.acknowledged}</Tag>}
       </Space>
-      <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }}>
+      <Descriptions size="small" column={{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 3 }}>
         {KEY_PARAMS.map((p) => {
           const c = byCode[p];
           return (
             <Descriptions.Item key={p} label={paramName(p, true)}>
-              {c ? `${fmtValue(c.lastValue)} ${unitLabel(c.unit)}` : '—'}
+              {c && c.status !== 'ok' ? <Tag color="orange">{statusLabel('channel', c.status).text}</Tag>
+                : c ? `${fmtValue(c.lastValue)} ${unitLabel(c.unit)}` : '—'}
             </Descriptions.Item>
           );
         })}
@@ -109,7 +115,8 @@ export default function OperatorPage() {
   const failures = usePolling(() => collectorApi.failures(failStatus), 5000, [failStatus]);
   const sessions = usePolling(() => collectorApi.sessions(), 5000);
   const equipment = usePolling(() => collectorApi.equipment(), null);
-  const warnings = usePolling(() => diagApi.warnings('open'), 10000);
+  const feed = useWarnings(10000);
+  const [problemsOnly, setProblemsOnly] = useState(false);
   const [live, setLive] = useState<SystemHealth[]>([]);
 
   useTopic<SystemHealth>('/topic/health', (h) => {
@@ -120,6 +127,7 @@ export default function OperatorPage() {
       .join(' / ');
     const kind = h.kind ?? '';
     if (kind === 'RESTORED') {
+      notification.destroy(`fail-${h.failureId ?? h.channelId ?? kind}`);
       notification.success({
         message: `Связь восстановлена${where ? ': ' + where : ''}`,
         description: h.description ? eqInText(h.description) : undefined,
@@ -145,44 +153,55 @@ export default function OperatorPage() {
   };
 
   const chData = channels.data ?? [];
-  const lateCount = chData.filter((c) => c.status && c.status !== 'ok').length;
+  const delayed = chData.filter((c) => c.status && c.status !== 'ok');
+  const lateCount = delayed.length;
   const openCount = (failures.data ?? []).filter((f) => f.status === 'open').length;
 
-  const levelOf = (code: string) =>
-    (warnings.data ?? [])
-      .filter((w) => w.equipmentId === code && w.status !== 'reset')
-      .reduce((m, w) => Math.max(m, w.level ?? 0), 0);
+  const failed = [
+    channels.error && 'каналы', failures.error && 'сбои', sessions.error && 'сеансы',
+    equipment.error && 'оборудование', feed.error && 'предупреждения',
+  ].filter(Boolean);
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      {failed.length > 0 && <Alert showIcon type="warning" message={`Данные могут быть устаревшими · ${failed.join(', ')}`}
+        action={<Button onClick={() => {
+          void channels.reload(); void failures.reload(); void sessions.reload(); void equipment.reload(); feed.reload();
+        }}>Повторить</Button>} />}
       <Row gutter={[16, 16]}>
         {(equipment.data ?? []).map((e) => (
           <Col xs={24} lg={12} key={e.code}>
             <TsnSummary
               eq={e}
               channels={chData.filter((c) => c.equipmentCode === e.code)}
-              openFailures={(failures.data ?? []).filter((f) => f.status !== 'closed' && f.equipmentCode === e.code).length}
-              warningLevel={levelOf(e.code)}
+              openFailures={failures.error ? undefined : failures.data?.filter((f) => f.status !== 'closed' && f.equipmentCode === e.code).length}
+              channelError={!!channels.error}
+              summary={feed.available ? warningSummary(feed.warnings, e.code) : undefined}
             />
           </Col>
         ))}
       </Row>
       <Row gutter={[16, 16]}>
-        <Col xs={24} xl={15}>
+        <Col xs={24} xxl={15}>
           <Card
             title={
               <Space>
                 Каналы связи с АСУ ТП
-                {lateCount > 0 ? <Tag color="orange">с задержкой: {lateCount}</Tag> : chData.length > 0 && <Tag color="green">все в норме</Tag>}
+                {!channels.error && (lateCount > 0 ? <Tag color="orange">Требуют внимания · {lateCount}</Tag>
+                  : chData.length > 0 && <Tag color="green">все в норме</Tag>)}
               </Space>
             }
             extra={<Typography.Text type="secondary">обновление каждые 2 с</Typography.Text>}
           >
+            <Checkbox className="filter-bar" checked={problemsOnly} onChange={(e) => setProblemsOnly(e.target.checked)}>
+              Только с задержкой или без данных
+            </Checkbox>
             <Table<Channel>
               size="small"
               rowKey={(r) => String(r.channelId)}
               loading={channels.loading && !channels.data}
-              dataSource={chData}
+              dataSource={problemsOnly ? delayed : chData}
+              locale={{ emptyText: channels.error ? 'Данные недоступны' : problemsOnly && chData.length ? 'Все каналы передают данные вовремя' : 'Нет каналов' }}
               pagination={false}
               scroll={{ x: 760 }}
               rowClassName={(r) => (r.status && r.status !== 'ok' ? 'row-late' : '')}
@@ -197,10 +216,6 @@ export default function OperatorPage() {
                     </Tooltip>
                   ),
                 },
-                { title: 'Значение', dataIndex: 'lastValue', align: 'right', render: (v, r) => `${fmtValue(v)} ${unitLabel(r.unit)}` },
-                { title: 'Метка источника', dataIndex: 'lastSourceTs', render: (v) => fmtTs(v, true) },
-                { title: 'Получено', dataIndex: 'lastReceivedAt', render: (v) => fmtTs(v, true) },
-                { title: 'Возраст', dataIndex: 'ageSeconds', align: 'right', render: (v) => fmtAge(v) },
                 {
                   title: 'Статус',
                   dataIndex: 'status',
@@ -213,11 +228,15 @@ export default function OperatorPage() {
                       '—'
                     ),
                 },
+                { title: 'Последнее значение', dataIndex: 'lastValue', align: 'right', render: (v, r) => `${fmtValue(v ?? r.lastText)} ${unitLabel(r.unit)}` },
+                { title: 'Источник (модель)', dataIndex: 'lastSourceTs', render: (v) => fmtTs(v, true) },
+                { title: 'Получено (МСК)', dataIndex: 'lastReceivedAt', render: (v) => fmtTs(v, true) },
+                { title: 'Возраст', dataIndex: 'ageSeconds', align: 'right', render: (v) => fmtAge(v) },
               ]}
             />
           </Card>
         </Col>
-        <Col xs={24} xl={9}>
+        <Col xs={24} xxl={9}>
           <Card title="Последние события связи (реальное время)" size="small" style={{ marginBottom: 16 }}>
             {live.length === 0 ? (
               <Typography.Text type="secondary">Событий нет</Typography.Text>
@@ -271,7 +290,7 @@ export default function OperatorPage() {
           dataSource={failures.data ?? []}
           pagination={{ pageSize: 10 }}
           scroll={{ x: 1100 }}
-          locale={{ emptyText: 'Сбоев нет' }}
+          locale={{ emptyText: failures.error ? 'Данные недоступны' : 'Сбоев нет' }}
           columns={[
             { title: '№', dataIndex: 'id', width: 60 },
             { title: 'Вид', dataIndex: 'kind', render: (k) => <Tag color="volcano">{KIND_NAMES[k] ?? failureKindLabel(k)}</Tag> },

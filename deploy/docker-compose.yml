@@ -241,6 +241,7 @@ services:
     environment:
       <<: *spring-env
       BACKUP_DIR: /backups
+      PGADMIN_URL: ${PGADMIN_URL:-}
     volumes:
       - backups:/backups
     depends_on:
@@ -312,8 +313,7 @@ services:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@example.org}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
       PGADMIN_LISTEN_ADDRESS: 0.0.0.0
-      PGADMIN_CONFIG_SERVER_MODE: "False"
-      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGADMIN_CONFIG_SERVER_MODE: "True"
     volumes:
       - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
     ports:

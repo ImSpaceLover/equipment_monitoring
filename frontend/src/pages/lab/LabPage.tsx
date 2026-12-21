@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Card, Col, Descriptions, Modal, Popconfirm, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, Descriptions, Modal, Popconfirm, Radio, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { EnvironmentOutlined, FilePdfOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Equipment, Instrument, Protocol, ScheduleItem, TestType, testsApi } from '../../api/endpoints';
 import { usePolling } from '../../hooks/usePolling';
@@ -36,6 +36,8 @@ export default function LabPage() {
   const [testTypes, setTestTypes] = useState<TestType[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const [dueFilter, setDueFilter] = useState<'all' | 'overdue' | 'due-soon'>('all');
+  const [protocolFilter, setProtocolFilter] = useState<'all' | 'needs_fix' | 'draft'>('all');
   const [pollFast, setPollFast] = useState(false);
   const protocols = usePolling(() => testsApi.protocols(true), pollFast ? 3000 : 30_000, [pollFast]);
   const [formOpen, setFormOpen] = useState(false);
@@ -133,7 +135,7 @@ export default function LabPage() {
                       '—'
                     )}
                   </Descriptions.Item>
-                  <Descriptions.Item label="Просрочено испытаний">{over || 'нет'}</Descriptions.Item>
+                  <Descriptions.Item label="Просрочено испытаний">{schedule.error || !schedule.data ? '—' : over || 'нет'}</Descriptions.Item>
                   <Descriptions.Item label="Последний утверждённый протокол">
                     {lastApproved ? `${lastApproved.number ?? ''} от ${fmtDate(lastApproved.testDate)}` : '—'}
                   </Descriptions.Item>
@@ -148,8 +150,6 @@ export default function LabPage() {
         title={
           <Space wrap>
             График периодических проверок
-            {overdue > 0 && <Tag color="red">просрочено: {overdue}</Tag>}
-            {dueSoon > 0 && <Tag color="orange">срок ≤ 14 дней: {dueSoon}</Tag>}
           </Space>
         }
         extra={
@@ -169,11 +169,18 @@ export default function LabPage() {
           </Space>
         }
       >
+        {schedule.error != null && <Alert type="warning" showIcon message="Не удалось обновить график. Данные могут быть устаревшими." />}
+        <Radio.Group className="filter-bar" value={dueFilter} onChange={(e) => setDueFilter(e.target.value)}>
+          <Radio.Button value="all">Все испытания</Radio.Button>
+          <Radio.Button value="overdue">Просрочены · {schedule.data ? overdue : '—'}</Radio.Button>
+          <Radio.Button value="due-soon">В течение 14 дней · {schedule.data ? dueSoon : '—'}</Radio.Button>
+        </Radio.Group>
         <Table<ScheduleItem>
           size="small"
           rowKey="id"
           loading={schedule.loading && !schedule.data}
-          dataSource={scheduleData}
+          dataSource={dueFilter === 'all' ? scheduleData : scheduleData.filter((r) => scheduleState(r) === dueFilter)}
+          locale={{ emptyText: schedule.error ? 'График недоступен' : 'Нет испытаний с таким сроком' }}
           pagination={false}
           scroll={{ x: 1100 }}
           rowClassName={(r) => {
@@ -243,11 +250,18 @@ export default function LabPage() {
         }
         extra={<Button aria-label="Обновить" title="Обновить" icon={<ReloadOutlined />} onClick={() => protocols.reload()} />}
       >
+        {protocols.error != null && <Alert type="warning" showIcon message="Не удалось обновить протоколы. Данные могут быть устаревшими." />}
+        <Radio.Group className="filter-bar" value={protocolFilter} onChange={(e) => setProtocolFilter(e.target.value)}>
+          <Radio.Button value="all">Все протоколы</Radio.Button>
+          <Radio.Button value="needs_fix">Требуют исправления · {protocols.data?.filter((p) => p.status === 'needs_fix').length ?? '—'}</Radio.Button>
+          <Radio.Button value="draft">Черновики · {protocols.data?.filter((p) => p.status === 'draft').length ?? '—'}</Radio.Button>
+        </Radio.Group>
         <Table<Protocol>
           size="small"
           rowKey="id"
           loading={protocols.loading && !protocols.data}
-          dataSource={protocols.data ?? []}
+          dataSource={protocolFilter === 'all' ? protocolList : protocolList.filter((p) => p.status === protocolFilter)}
+          locale={{ emptyText: protocols.error ? 'Протоколы недоступны' : 'Нет протоколов с таким статусом' }}
           pagination={{ pageSize: 10 }}
           scroll={{ x: 1200 }}
           columns={[

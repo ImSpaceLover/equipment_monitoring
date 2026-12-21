@@ -55,10 +55,22 @@ the compose network; each Spring service serves its OpenAPI description at `/v3/
 | `operator` / `operator` | operational staff | summary per TSN (location, link, key values, warning level), I&C channel status, communication failures, sessions |
 | `lab` / `lab` | test laboratory staff | equipment with its location and next test, test schedule, protocol entry, validation remarks, measuring instruments, PDF |
 | `engineer` / `engineer` | electroshop engineer | TSN cards, charts, warnings, step-by-step calculation with substituted values, equipment history, reports, work orders, settings |
-| `admin` / `admin` | administrator | users, audit log, backups, system overview (and all other screens) |
+| `admin` / `admin` | administrator | system overview, users, SQL browser, audit log, backups and all other screens |
 | `demo` / `demo` | scenario demonstration | starts emulator scenarios and watches the warnings they cause (read-only) |
 
 ## User interface
+
+See [the Russian guide to role workflows and GUI checks](docs/GUI.md).
+
+- **Состояние ТСН → Предупреждения** defaults to active warnings, highest level first. Use **Только ML** to
+  isolate model deviations. Acknowledging a warning moves it to **Квитированные**. The card still shows the
+  actual ML reading. A higher warning level requires a new acknowledgement.
+- **Администрирование → База данных SQL** lists monitoring tables and runs bounded, read-only single-table
+  queries. The separate **Открыть pgAdmin** link uses this host on port 5050 by default. Set `PGADMIN_URL` in
+  `deploy/.env` for a reverse proxy. pgAdmin runs in server mode and requires its own login. Replace all demo
+  credentials before real use and keep pgAdmin accessible only to authorized database administrators.
+- Operators can isolate delayed or silent channels. Laboratory staff can filter by overdue and upcoming tests,
+  draft protocols and protocols needing corrections. Administrators can search accounts by name, login or role.
 
 - Equipment is shown as ТСН-1 / ТСН-2; parameters, units, statuses, laboratories, audit actions and model versions
   are shown in words (`frontend/src/utils/labels.ts`). The codes stay unchanged in the APIs.
@@ -149,7 +161,7 @@ cd asutp-emulator && pip install -r requirements-dev.txt && pytest
 cd ml-twin && pip install -r requirements-dev.txt && pytest
 ```
 
-Frontend type check and build:
+Frontend type check and build (see [GUI checks](docs/GUI.md#проверка-интерфейса) for the Playwright smoke test):
 
 ```bash
 cd frontend && npm ci && npm run build

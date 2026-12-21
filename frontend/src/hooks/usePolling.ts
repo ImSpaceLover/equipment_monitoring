@@ -6,26 +6,37 @@ export function usePolling<T>(loader: () => Promise<T>, intervalMs: number | nul
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const ref = useRef(loader);
+  // Manual refreshes supersede older snapshots. A slow poll should still get to finish.
+  const generation = useRef(0);
+  const pending = useRef(false);
   ref.current = loader;
   const reload = useCallback(async () => {
+    const request = ++generation.current;
+    pending.current = true;
     try {
       const d = await ref.current();
+      if (request !== generation.current) return;
       setData(d);
       setError(null);
       return d;
     } catch (e) {
-      setError(e);
+      if (request === generation.current) setError(e);
       return undefined;
     } finally {
-      setLoading(false);
+      if (request === generation.current) {
+        pending.current = false;
+        setLoading(false);
+      }
     }
   }, []);
   useEffect(() => {
     setLoading(true);
     void reload();
-    if (!intervalMs) return;
-    const t = setInterval(() => void reload(), intervalMs);
-    return () => clearInterval(t);
+    const t = intervalMs ? setInterval(() => { if (!pending.current) void reload(); }, intervalMs) : undefined;
+    return () => {
+      ++generation.current;
+      clearInterval(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intervalMs, reload, ...deps]);
   return { data, setData, loading, error, reload };

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Card, Col, DatePicker, Empty, Row, Segmented, Space, Spin, Tabs, Typography } from 'antd';
+import { Alert, Button, Card, Col, DatePicker, Empty, Row, Segmented, Space, Spin, Tabs, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { diagApi, EquipmentState, MlPoint, SeriesPoint, ThermalHistory, Warning } from '../../api/endpoints';
+import { diagApi, EquipmentState, MlPoint, SeriesPoint, ThermalHistory } from '../../api/endpoints';
 import { useTopic } from '../../hooks/useTopic';
-import { usePolling } from '../../hooks/usePolling';
+import { useWarnings, warningSummary } from '../../hooks/useWarnings';
 import TimeChart, { ChartSeries } from '../../components/TimeChart';
 import { pickerTime, fromPicker, fmtMsk } from '../../utils/format';
 import { MlExplainerPanel } from '../../components/MlExplainer';
@@ -88,8 +88,8 @@ export default function EngineerPage() {
   const [history, setHistory] = useState<ThermalHistory | null>(null);
   const [histLoading, setHistLoading] = useState(false);
   const [ml, setMl] = useState<MlPoint[]>([]);
-  const [warnStatus, setWarnStatus] = useState<'open' | 'all'>('open');
-  const warnings = usePolling(() => diagApi.warnings(warnStatus), 60_000, [warnStatus]);
+  const feed = useWarnings();
+  const [eqError, setEqError] = useState(false);
   const [explain, setExplain] = useState<{ code: string; ts?: string | null } | null>(null);
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [period, setPeriod] = useState<ThermalHistory | null>(null);
@@ -105,6 +105,7 @@ export default function EngineerPage() {
       try {
         const list = await diagApi.equipment();
         if (!alive) return;
+        setEqError(false);
         setEquipment((prev) =>
           list.map((e) => {
             const p = prev.find((x) => x.code === e.code);
@@ -115,7 +116,7 @@ export default function EngineerPage() {
         );
         setSelected((s) => s ?? list[0]?.code ?? null);
       } catch {
-        /* shown below as empty */
+        if (alive) setEqError(true);
       } finally {
         if (alive) setEqLoading(false);
       }
@@ -131,18 +132,21 @@ export default function EngineerPage() {
   // history of the selected TSN
   useEffect(() => {
     if (!selected) return;
+    let active = true;
+    setMl([]);
     setHistLoading(true);
     setHistory(null);
     diagApi
       .thermalHistory(selected, { hours: 24 })
-      .then(setHistory)
-      .catch(() => setHistory({ series: {} }))
-      .finally(() => setHistLoading(false));
+      .then((h) => { if (active) setHistory(h); })
+      .catch(() => { if (active) setHistory({ series: {} }); })
+      .finally(() => { if (active) setHistLoading(false); });
     diagApi
       .mlHistory(selected, 48)
-      .then(setMl)
-      .catch(() => setMl([]));
+      .then((rows) => { if (active) setMl(rows); })
+      .catch(() => { if (active) setMl([]); });
     setPeriod(null);
+    return () => { active = false; };
   }, [selected]);
 
   const onLive = useCallback((code: string, m: LiveMsg) => {
@@ -216,32 +220,12 @@ export default function EngineerPage() {
     }
   }, []);
 
-  useTopic<Warning>('/topic/warnings', (w) => {
-    if (!w || typeof w !== 'object') return;
-    const id = w.id ?? w.alertId;
-    if (id == null) return;
-    warnings.setData((list) => {
-      const arr = list ?? [];
-      const i = arr.findIndex((x) => x.id === id);
-      const merged = { ...(i >= 0 ? arr[i] : {}), ...w, id } as Warning;
-      if (warnStatus === 'open' && merged.status === 'reset') return arr.filter((x) => x.id !== id);
-      if (i >= 0) return arr.map((x, j) => (j === i ? merged : x));
-      return [merged, ...arr];
-    });
-  });
-
-  const levelByCode = useMemo(() => {
-    const m: Record<string, number> = {};
-    for (const w of warnings.data ?? [])
-      if (w.status !== 'reset' && w.equipmentId) m[w.equipmentId] = Math.max(m[w.equipmentId] ?? 0, w.level ?? 0);
-    return m;
-  }, [warnings.data]);
-
   const loadPeriod = async () => {
     if (!selected || !range) return;
     setPeriodLoading(true);
     try {
-      setPeriod(await diagApi.thermalHistory(selected, { from: fromPicker(range[0]).toISOString(), to: fromPicker(range[1]).toISOString() }));
+      const data = await diagApi.thermalHistory(selected, { from: fromPicker(range[0]).toISOString(), to: fromPicker(range[1]).toISOString() });
+      if (selected === selectedRef.current) setPeriod(data);
     } finally {
       setPeriodLoading(false);
     }
@@ -262,10 +246,11 @@ export default function EngineerPage() {
   const periodTemp = useMemo(() => temperatureSeries(period), [period]);
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+    <div className="page-stack">
       {equipment.map((e) => (
         <TelemetrySubscriber key={e.code} code={e.code} onMsg={onLive} />
       ))}
+      {eqError && <Alert type="warning" showIcon message="Не удалось обновить состояние ТСН. Проверьте время последнего расчёта." />}
       <Spin spinning={eqLoading}>
         <Row gutter={[16, 16]}>
           {equipment.length === 0 && !eqLoading && (
@@ -279,7 +264,7 @@ export default function EngineerPage() {
             <Col xs={24} lg={12} key={e.code}>
               <TsnCard
                 eq={e}
-                level={Math.max(levelByCode[e.code] ?? 0, e.warningLevel ?? 0)}
+                summary={feed.available ? warningSummary(feed.warnings, e.code) : undefined}
                 selected={e.code === selected}
                 onSelect={() => setSelected(e.code)}
                 onExplain={() => setExplain({ code: e.code, ts: e.ts })}
@@ -288,6 +273,8 @@ export default function EngineerPage() {
           ))}
         </Row>
       </Spin>
+
+      <WarningsFeed feed={feed} />
 
       <Card
         title={
@@ -304,7 +291,8 @@ export default function EngineerPage() {
         }
         extra={
           <Typography.Text type="secondary">
-            последние 24 ч данных{history?.to ? ` до ${fmtMsk(history.to)}` : sel?.ts ? ` до ${fmtMsk(sel.ts)}` : ''} · время модели
+            Время модели {chartTab === 'ml' ? fmtMsk(ml[ml.length - 1]?.ts)
+              : chartTab === 'period' ? (period ? fmtMsk(period.to) : '') : fmtMsk(sel?.ts ?? history?.to)}
           </Typography.Text>
         }
       >
@@ -376,18 +364,7 @@ export default function EngineerPage() {
         />
       </Card>
 
-      <WarningsFeed
-        warnings={warnings.data ?? []}
-        loading={warnings.loading && !warnings.data}
-        status={warnStatus}
-        onStatus={setWarnStatus}
-        onChanged={(w, id) => {
-          if (w) warnings.setData((l) => (l ?? []).map((x) => (x.id === id ? { ...x, ...w } : x)));
-          else void warnings.reload();
-        }}
-      />
-
       <ExplainModal code={explain?.code ?? null} ts={explain?.ts} onClose={() => setExplain(null)} />
-    </Space>
+    </div>
   );
 }

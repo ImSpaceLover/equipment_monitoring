@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Card, Col, DatePicker, Form, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, DatePicker, Form, Grid, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography } from 'antd';
 import { CloudDownloadOutlined, DatabaseOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
 import { AuditEntry, authApi, Backup, Role, User } from '../api/endpoints';
+import SqlTab from './SqlTab';
 import { usePolling } from '../hooks/usePolling';
 import { dayjs, fromPicker, fmtNum, fmtTs } from '../utils/format';
 import {
@@ -26,6 +27,7 @@ function userActive(u: User) {
 function UsersTab() {
   const { message } = App.useApp();
   const users = usePolling(() => authApi.users(), null);
+  const [search, setSearch] = useState('');
   const [roles, setRoles] = useState<Role[]>([]);
   const [edit, setEdit] = useState<User | 'new' | null>(null);
   const [form] = Form.useForm();
@@ -64,7 +66,8 @@ function UsersTab() {
   };
   return (
     <>
-      <Space style={{ marginBottom: 12 }}>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Input allowClear placeholder="Логин, ФИО или роль" aria-label="Поиск пользователей" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
           Новый пользователь
         </Button>
@@ -74,7 +77,9 @@ function UsersTab() {
         size="small"
         rowKey="id"
         loading={users.loading}
-        dataSource={users.data ?? []}
+        dataSource={(users.data ?? []).filter((u) =>
+          [u.login, u.fullName, u.roleName ?? roleLabel(userRole(u))].join(' ').toLowerCase().includes(search.trim().toLowerCase()))}
+        scroll={{ x: 700 }}
         pagination={false}
         columns={[
           { title: 'Логин', dataIndex: 'login' },
@@ -330,6 +335,7 @@ function BackupsTab() {
         rowKey="name"
         loading={backups.loading}
         dataSource={backups.data ?? []}
+        scroll={{ x: 610 }}
         pagination={false}
         columns={[
           { title: 'Файл', dataIndex: 'name', render: (v) => <span className="mono">{v}</span> },
@@ -357,16 +363,26 @@ function BackupsTab() {
 }
 
 export default function AdminPage() {
+  const [active, setActive] = useState('system');
+  const desktop = Grid.useBreakpoint().md;
+  const items = [
+    { key: 'system', label: 'Состояние системы', children: <SystemTab /> },
+    { key: 'users', label: 'Пользователи', children: <UsersTab /> },
+    { key: 'sql', label: 'База данных SQL', children: <SqlTab /> },
+    { key: 'audit', label: 'Журнал аудита', children: <AuditTab /> },
+    { key: 'backups', label: 'Резервные копии', children: <BackupsTab /> },
+  ];
   return (
     <Card title="Администрирование">
       <Tabs
         destroyOnHidden
-        items={[
-          { key: 'system', label: 'Состояние системы', children: <SystemTab /> },
-          { key: 'users', label: 'Пользователи', children: <UsersTab /> },
-          { key: 'audit', label: 'Журнал аудита', children: <AuditTab /> },
-          { key: 'backups', label: 'Резервные копии', children: <BackupsTab /> },
-        ]}
+        items={items}
+        activeKey={active}
+        onChange={setActive}
+        renderTabBar={desktop ? undefined : () => (
+          <Select aria-label="Раздел администрирования" style={{ width: '100%', marginBottom: 16 }}
+            value={active} onChange={setActive} options={items.map(({ key, label }) => ({ value: key, label }))} />
+        )}
       />
     </Card>
   );
