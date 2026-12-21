@@ -13,3 +13,4 @@ ml-twin/models/
 *.log
 .idea/
 .vscode/
+/docs/ML_REPORT.md
