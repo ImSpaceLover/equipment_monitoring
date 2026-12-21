@@ -359,7 +359,7 @@ function QualityTable({ report }: { report: Record<string, unknown> }) {
             return r.ok(c) ? (
               <Tag color="green">{v}</Tag>
             ) : (
-              <Tooltip title="Цель не достигнута, см. «Известные ограничения» в README">
+              <Tooltip title={`Цель не достигнута. Целевое значение — ${r.target}`}>
                 <Tag color="red">{v}</Tag>
               </Tooltip>
             );
