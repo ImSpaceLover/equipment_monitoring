@@ -40,8 +40,8 @@ Known limitations (honest reading of the numbers below):
 <!-- BEGIN TSN-1 -->
 ## TSN-1
 
-* model version: `v20261214053209` (LightGBM hybrid), file `/models/TSN-1/v20261214053209.joblib`
-* trained: 2026-12-14 05:32:10 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
+* model version: `v20261214095458` (LightGBM hybrid), file `/models/TSN-1/v20261214095458.joblib`
+* trained: 2026-12-14 09:55:01 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
 * periods: train 2025-01-01T03:00:00+00:00 .. 2025-09-13T12:00:00+00:00 (6130 h), validation 2025-09-13T13:00:00+00:00 .. 2025-11-07T05:00:00+00:00 (1313 h), test 2025-11-07T06:00:00+00:00 .. 2025-12-31T23:00:00+00:00 (1314 h)
 * FIT = 0.785 degC, sigma = std(E) = 0.196 degC (validation); level thresholds (hours of |E| > FIT among the last 6): L1 >= 1, L2 >= 2, L3 >= 4, L4 >= 6, L4 also if |E| > 2 FIT
 
@@ -74,8 +74,8 @@ False alarm starts: 2025-01-09T05:00:00+00:00, 2025-02-16T05:00:00+00:00, 2025-0
 <!-- BEGIN TSN-2 -->
 ## TSN-2
 
-* model version: `v20261214052707` (LightGBM hybrid), file `/models/TSN-2/v20261214052707.joblib`
-* trained: 2026-12-14 05:27:08 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
+* model version: `v20261214095522` (LightGBM hybrid), file `/models/TSN-2/v20261214095522.joblib`
+* trained: 2026-12-14 09:55:23 UTC; data: synthetic, 365 days from 2025-01-01T00:00:00+00:00, seed 42
 * periods: train 2025-01-01T03:00:00+00:00 .. 2025-09-13T12:00:00+00:00 (6130 h), validation 2025-09-13T13:00:00+00:00 .. 2025-11-07T05:00:00+00:00 (1313 h), test 2025-11-07T06:00:00+00:00 .. 2025-12-31T23:00:00+00:00 (1314 h)
 * FIT = 0.817 degC, sigma = std(E) = 0.204 degC (validation); level thresholds (hours of |E| > FIT among the last 6): L1 >= 1, L2 >= 2, L3 >= 4, L4 >= 6, L4 also if |E| > 2 FIT
 
