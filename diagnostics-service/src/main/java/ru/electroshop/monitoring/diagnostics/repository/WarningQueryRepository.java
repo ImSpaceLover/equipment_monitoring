@@ -64,11 +64,11 @@ public class WarningQueryRepository {
         return jdbc.query(SELECT + " WHERE w.id = ?", WarningQueryRepository::map, id).stream().findFirst();
     }
 
-    /** Highest level of the open warnings of the equipment (0 if none). */
-    public int maxOpenLevel(int equipmentId) {
+    /** Highest level of the active warnings of the equipment (0 if none). */
+    public int maxActiveLevel(int equipmentId) {
         Integer l = jdbc.queryForObject("""
                 SELECT coalesce(max(level), 0) FROM warning
-                WHERE equipment_id = ? AND status IN ('active', 'acknowledged')
+                WHERE equipment_id = ? AND status = 'active'
                 """, Integer.class, equipmentId);
         return l == null ? 0 : l;
     }

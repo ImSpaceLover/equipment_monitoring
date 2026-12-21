@@ -154,6 +154,33 @@ class AuthServiceIT {
     }
 
     @Test
+    void adminCanInspectMonitoringDataOnly() {
+        String admin = "Bearer " + token("admin");
+        String tables = "/api/admin/sql/tables";
+        String query = "/api/admin/sql/query";
+        assertThat(client().get().uri(tables).retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(401);
+        for (String user : List.of("lab", "engineer", "operator", "demo")) {
+            String bearer = "Bearer " + token(user);
+            assertThat(client().get().uri(tables).header(HttpHeaders.AUTHORIZATION, bearer)
+                    .retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(403);
+            assertThat(client().post().uri(query).header(HttpHeaders.AUTHORIZATION, bearer)
+                    .body(Map.of("sql", "SELECT * FROM equipment"))
+                    .retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(403);
+        }
+        assertThat(client().get().uri(tables).header(HttpHeaders.AUTHORIZATION, admin).retrieve().body(String.class))
+                .contains("measurement", "warning", "equipment").doesNotContain("app_user", "password_hash");
+        assertThat(client().post().uri(query).header(HttpHeaders.AUTHORIZATION, admin)
+                .body(Map.of("sql", "SELECT code FROM monitoring.equipment ORDER BY code LIMIT 1"))
+                .retrieve().body(String.class)).contains("TSN-1", "\"truncated\":true").doesNotContain("TSN-2");
+        assertThat(client().post().uri(query).header(HttpHeaders.AUTHORIZATION, admin)
+                .body(Map.of("sql", "SELECT code FROM equipment WHERE code = 'TSN-2'"))
+                .retrieve().body(String.class)).contains("TSN-2").doesNotContain("TSN-1");
+        assertThat(client().post().uri(query).header(HttpHeaders.AUTHORIZATION, admin)
+                .body(Map.of("sql", "SELECT * FROM app_user"))
+                .retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(400);
+    }
+
+    @Test
     void rolesAreEnforcedAndMeWorks() {
         String lab = token("lab");
         String admin = token("admin");

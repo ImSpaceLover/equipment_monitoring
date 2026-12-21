@@ -50,6 +50,8 @@ Role matrix (gateway; ADMIN everywhere):
 | `GET/POST /api/auth/users`, `GET/PUT /api/auth/users/{id}`, `POST /api/auth/users/{id}/password` | ADMIN | users (`{login, fullName, roleCode, password, isActive}`) |
 | `GET/POST /api/auth/roles`, `PUT /api/auth/roles/{id}` | ADMIN | roles (only the name may change) |
 | `GET /api/audit?from&to&user&action&objectType&page&size` | ADMIN | `{content:[{id, ts, userId, userLogin, userFullName, action, objectType, objectId, details}], page, size, totalElements, totalPages}` |
+| `GET /api/admin/sql/tables` | ADMIN | `{database, pgAdminUrl, tables:[{name, description, columns:[{name, type}]}]}` for the allowed tables in schema `monitoring` |
+| `POST /api/admin/sql/query` | ADMIN | `{sql}` → `{table, columns, rows, truncated}`. Cells are strings or JSON null. See [SQL syntax and limits](GUI.md#база-данных-sql). |
 | `POST /api/admin/backup` | ADMIN | requests a `pg_dump` (`{name, status:"requested"}`) |
 | `GET /api/admin/backups`, `GET /api/admin/backups/{name}`, `GET /api/admin/backups/{name}/download` | ADMIN | list / status / file |
 
@@ -79,13 +81,13 @@ Role matrix (gateway; ADMIN everywhere):
 
 | Method and path | Roles | Description |
 | --- | --- | --- |
-| `GET /api/diagnostics/equipment` | any | TSN cards: `thetaO, thetaOSource, thetaH, V, L, remainingLifeH, remainingLifePct, warningLevel, ml{E, fit, level, modelVersion}` |
+| `GET /api/diagnostics/equipment` | any | TSN cards: `thetaO, thetaOSource, thetaH, V, L, remainingLifeH, remainingLifePct, warningLevel, ml{E, fit, level, modelVersion}`. `warningLevel` is the maximum active level (0 if none). Acknowledgement leaves `ml.level` unchanged. |
 | `GET /api/diagnostics/thermal/{eq}/history?from&to&hours=24` | any | `{points:[{ts, thetaH, thetaOCalc, V, L, remainingLifeH, remainingLifePct, topOil, ambient, iHv}]}`, default = last hours before the latest data; any range, bucketed to <= ~2000 points (bucket >= 1 min, means) |
 | `GET /api/diagnostics/thermal/{eq}/extent` | any | model-time span of the stored data: `{equipmentId, from, to, mlFrom, mlTo}`; `from`/`to` = first/last minute of the thermal calculation, `mlFrom`/`mlTo` = first/last ML hour, `null` when there is none; 404 for an unknown unit |
 | `GET /api/diagnostics/ml/{eq}/history?from&to&hours` | any | `{equipmentId, from, to, modelVersion, fit, points:[{ts, predicted, measured, E, level}]}`; any range, bucketed to <= ~2000 points (bucket >= 1 h; mean prediction/measurement, highest `level` of the bucket) |
 | `GET /api/diagnostics/thermal/{eq}/explain?ts` | any | full calculation: inputs, constants, previous state, intermediate values, results, formulas, clause of IEC 60076-7 |
 | `GET /api/diagnostics/warnings?status=active\|acknowledged\|reset\|open\|all&equipmentId&from&to&limit` | any | warnings, newest first; `from`/`to` filter `raisedAt` (model time, inclusive); `limit` 1..5000, default 500 (complete history of a unit: `status=all&equipmentId=TSN-1&limit=5000`) |
-| `POST /api/diagnostics/warnings/{id}/ack` | ENGINEER, OPERATOR | acknowledge (not LAB, not DEMO) |
+| `POST /api/diagnostics/warnings/{id}/ack?expectedLevel` | ENGINEER, OPERATOR, ADMIN | Returns the updated warning. Optional `expectedLevel` protects against a level change while the operator is reading. A different level or a reset returns 409. Repeating an acknowledgement preserves its first author and time. |
 | `GET /api/diagnostics/rules`, `PUT /api/diagnostics/rules/{id}` `{threshold, holdHours, resetHours}` | read: any; write: ENGINEER | warning setpoints |
 | `GET /api/diagnostics/methods`, `GET /api/diagnostics/regulations` | any | reference data |
 

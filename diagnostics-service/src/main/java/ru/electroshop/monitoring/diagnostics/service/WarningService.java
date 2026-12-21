@@ -174,6 +174,8 @@ public class WarningService {
                     }
                     if (tr == Transition.RAISED) {
                         w.setStatus("active");
+                        w.setAckAt(null);
+                        w.setAckUserId(null);
                     }
                     warnings.save(w);
                     if (tr != Transition.HOLD_EXTENDED) {
@@ -189,11 +191,14 @@ public class WarningService {
     }
 
     /** POST /warnings/{id}/ack. */
-    public synchronized WarningDto acknowledge(long id, Integer userId, String login) {
+    public synchronized WarningDto acknowledge(long id, Integer userId, String login, Integer expectedLevel) {
         WarningEntity w = warnings.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "warning " + id + " not found"));
         if ("reset".equals(w.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "warning " + id + " is already reset");
+        }
+        if (expectedLevel != null && expectedLevel.intValue() != w.getLevel()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "warning level changed");
         }
         if (!"acknowledged".equals(w.getStatus())) {
             w.setStatus("acknowledged");
@@ -211,9 +216,10 @@ public class WarningService {
         return queries.findById(id).orElseThrow();
     }
 
-    /** Highest level of the open warnings of the equipment from memory. */
+    /** Highest level of the active warnings of the equipment from memory. */
     public synchronized int currentLevel(String equipmentCode) {
         return tracked.entrySet().stream().filter(e -> e.getKey().startsWith(equipmentCode + "|"))
+                .filter(e -> !e.getValue().state.acknowledged())
                 .mapToInt(e -> e.getValue().state.level()).max().orElse(0);
     }
 

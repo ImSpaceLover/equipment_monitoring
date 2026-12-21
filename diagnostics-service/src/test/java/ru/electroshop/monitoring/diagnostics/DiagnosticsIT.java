@@ -327,6 +327,30 @@ class DiagnosticsIT {
         assertThat(post("/api/diagnostics/warnings/" + warningId + "/ack", demo).statusCode()).isEqualTo(403);
         awaitTrue(() -> wsTelemetry.stream().anyMatch(s -> s.contains("\"type\":\"ml\"")), "STOMP ml");
 
+        // Acknowledgement changes the active queue and the card, not the measured ML deviation.
+        for (Long other : jdbc.queryForList("SELECT id FROM warning WHERE status='active' AND source <> 'ml'", Long.class)) {
+            assertThat(post("/api/diagnostics/warnings/" + other + "/ack", engineer).statusCode()).isEqualTo(200);
+        }
+        long mlId = jdbc.queryForObject("SELECT id FROM warning WHERE source = 'ml'", Long.class);
+        String ackPath = "/api/diagnostics/warnings/" + mlId + "/ack";
+        assertThat(post(ackPath + "?expectedLevel=1", engineer).statusCode()).isEqualTo(409);
+        assertThat(post(ackPath + "?expectedLevel=2", engineer).body()).contains("\"ackUser\":\"engineer\"");
+        assertThat(post(ackPath, operator).body()).contains("\"ackUser\":\"engineer\"");
+        assertThat(get("/api/diagnostics/warnings?status=active", engineer).body()).doesNotContain("\"source\":\"ml\"");
+        assertThat(get("/api/diagnostics/warnings?status=acknowledged", engineer).body()).contains("\"source\":\"ml\"");
+        for (JsonNode card : KafkaJson.MAPPER.readTree(get("/api/diagnostics/equipment", engineer).body())) {
+            if ("TSN-1".equals(card.get("code").asString())) {
+                assertThat(card.get("warningLevel").asInt()).isZero();
+                assertThat(card.get("ml").get("level").asInt()).isEqualTo(2);
+            }
+        }
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(pp)) {
+            MlResidual higher = new MlResidual(t0.plusSeconds(3600), "TSN-1", "it-1", 80.0, 87.0, 7.0, 1.5, 3);
+            producer.send(new ProducerRecord<>(Topics.ML_RESIDUAL, "TSN-1", KafkaJson.write(higher))).get();
+        }
+        awaitTrue(() -> count("SELECT count(*) FROM warning WHERE source='ml' AND status='active' "
+                + "AND level=3 AND ack_at IS NULL AND ack_user_id IS NULL") == 1, "ML escalation");
+
         HttpResponse<String> put = send(HttpRequest.newBuilder(uri("/api/diagnostics/rules/1"))
                 .header("Authorization", "Bearer " + engineer).header("Content-Type", "application/json")
                 .PUT(HttpRequest.BodyPublishers.ofString("{\"threshold\":111}")).build());

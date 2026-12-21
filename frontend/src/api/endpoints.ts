@@ -10,6 +10,7 @@ export interface Channel {
   unit?: string | null;
   signalAddress?: string;
   lastValue?: number | string | boolean | null;
+  lastText?: string | null;
   lastSourceTs?: string | null;
   lastReceivedAt?: string | null;
   ageSeconds?: number | null;
@@ -373,7 +374,22 @@ export function normalizeHistory(data: unknown): ThermalHistory {
 const enc = encodeURIComponent;
 
 // ---------- auth / admin ----------
+export interface SqlTable {
+  name: string;
+  description: string;
+  columns: { name: string; type: string }[];
+}
+export interface SqlResult {
+  table: string;
+  columns: string[];
+  rows: (string | null)[][];
+  truncated: boolean;
+}
+
 export const authApi = {
+  sqlCatalog: () => api.get<{ database: string; pgAdminUrl: string; tables: SqlTable[] }>(
+    '/admin/sql/tables', undefined, { silent: true }),
+  sqlQuery: (sql: string) => api.post<SqlResult>('/admin/sql/query', { sql }, { silent: true }),
   login: (login: string, password: string) =>
     api.post<LoginResponse>('/auth/login', { login, password }, { silent: true }),
   users: async () => asArray<User>(await api.get('/auth/users')),
@@ -495,7 +511,7 @@ export const diagApi = {
     normalizeHistory(await api.get(`/diagnostics/thermal/${enc(code)}/history`, q, { silent: true })),
   mlHistory: async (code: string, hours = 48) =>
     asArray<MlPoint>(unwrapPoints(await api.get(`/diagnostics/ml/${enc(code)}/history`, { hours }, { silent: true }))),
-  warnings: async (status: 'open' | 'all' = 'open') =>
+  warnings: async (status: 'open' | 'all' | 'reset' = 'open') =>
     asArray<Warning>(await api.get('/diagnostics/warnings', { status }, { silent: true })),
   /** complete warning history of one unit (model time) */
   warningsFor: async (code: string, q: { from?: string; to?: string } = {}) =>
@@ -507,7 +523,8 @@ export const diagApi = {
     api.get<DataExtent>(`/diagnostics/thermal/${enc(code)}/extent`, undefined, { silent: true }),
   mlHistoryRange: async (code: string, from: string, to: string) =>
     asArray<MlPoint>(unwrapPoints(await api.get(`/diagnostics/ml/${enc(code)}/history`, { from, to }, { silent: true }))),
-  ack: (id: number) => api.post<Warning>(`/diagnostics/warnings/${id}/ack`),
+  ack: (id: number, expectedLevel?: number) =>
+    api.post<Warning>(`/diagnostics/warnings/${id}/ack`, {}, { query: { expectedLevel }, silent: true }),
   explain: (code: string, ts?: string) =>
     api.get<Record<string, unknown>>(`/diagnostics/thermal/${enc(code)}/explain`, { ts }),
   rules: async () => asArray<WarningRule>(await api.get('/diagnostics/rules')),
