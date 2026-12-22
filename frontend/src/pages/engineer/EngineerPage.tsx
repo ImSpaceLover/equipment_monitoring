@@ -12,17 +12,23 @@ import FleetTable from './monitor/components/FleetTable';
 import FleetToolbar, { sortFieldsOf } from './monitor/components/FleetToolbar';
 import MonitorHeader, { ConnectionState, ViewActions } from './monitor/components/MonitorHeader';
 import ParameterDrawer, { Draft, EditorTab } from './monitor/components/ParameterDrawer';
-import PlotModal from './monitor/components/PlotModal';
+import ExpandedPlot from './monitor/components/ExpandedPlot';
+import ExplainModal from './ExplainModal';
 import TrendOverview from './monitor/components/TrendOverview';
 import WarningStrip from './monitor/components/WarningStrip';
 import { useOpenLayers } from './monitor/components/layers';
 import { deriveFleet, locateSelection, paginate } from './monitor/fleet';
 import { useEquipmentContext, useSeries, useSnapshot, useStableOrder } from './monitor/hooks';
 import { applyLive, LiveMessage } from './monitor/live';
-import { isSignalKey, SignalKey } from './monitor/registry';
-import { OVERVIEW_WINDOW, overviewRequest } from './monitor/series';
+import { isSignalKey, SignalKey, SIGNALS } from './monitor/registry';
+import { overviewPlan } from './monitor/series';
 import { clickSort, describeSort, SortField, SortKey } from './monitor/sorting';
-import { currentLayout, initialState, isHistorical, monitorReducer, resolveWindow, StatusTab, visiblePlots } from './monitor/state';
+import {
+  currentLayout, effectiveCompare, GLOBAL, globalWindow, initialState, isHistorical, LocalOverride, monitorReducer, overrideOf, pinOf,
+  plotWindow, StatusTab, visiblePlots, zoomDepth,
+} from './monitor/state';
+import { boundsOf, compareRange } from './monitor/time';
+import { useTimeActions } from './monitor/useTimeActions';
 import type { MonitorWarning } from './monitor/types';
 import { useAck } from './monitor/useAck';
 import {
@@ -72,6 +78,7 @@ function Workspace({ userId }: { userId: string }) {
   const [drawer, setDrawer] = useState<{ open: boolean; tab: EditorTab }>({ open: false, tab: 'plots' });
   const [sortOpen, setSortOpen] = useState(false);
   const [plot, setPlot] = useState<SignalKey | null>(null);
+  const [explain, setExplain] = useState<{ code: string; ts: string } | null>(null);
   const [hold, setHold] = useState({ focus: false, hover: false });
   const openLayers = useOpenLayers();
   const stomp = useStompStatus();
@@ -83,12 +90,27 @@ function Workspace({ userId }: { userId: string }) {
   const modelTo = snap?.modelTo ?? null;
   const warningsAvailable = !!snap?.warningsAvailable;
   const context = useEquipmentContext(state.selected);
-  const range = resolveWindow(state.time, modelTo);
+  const bounds = useMemo(() => boundsOf(context.data, modelTo), [context.data, modelTo]);
+  // linked charts share one window (frozen while the cursor is pinned); charts with their own period have theirs
+  const range = globalWindow(state, modelTo);
+  const globalB = range && state.compare ? compareRange(range, state.compare) : null;
   const plots = visiblePlots(state);
-  const windows = useMemo(() => (range ? overviewRequest(plots, range) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plots.join(','), range?.from, range?.to]);
-  const series = useSeries(state.selected, windows, { live: state.time.mode === 'live' && !state.pin });
+  const local: Partial<Record<SignalKey, { range: ReturnType<typeof plotWindow>; compare: ReturnType<typeof compareRange> }>> = {};
+  const overrides: Partial<Record<SignalKey, LocalOverride>> = {};
+  for (const k of plots) {
+    const o = overrideOf(state, k);
+    if (!o) continue;
+    overrides[k] = o;
+    const r = plotWindow(state, k, modelTo);
+    const spec = effectiveCompare(state, k);
+    local[k] = { range: r, compare: r && spec ? compareRange(r, spec) : null };
+  }
+  const planKey = JSON.stringify([plots, range, globalB, local]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => overviewPlan(plots, { range, compare: globalB }, local), [planKey]);
+  const anyLive = (state.time.mode === 'live' && !pinOf(state, GLOBAL))
+    || Object.entries(overrides).some(([, o]) => o!.time.mode === 'live' && !state.pin);
+  const series = useSeries(state.selected, plan.windows, { live: anyLive, userId });
 
   // ---------- fleet ----------
   const fleet = useMemo(() => deriveFleet(rows, { tab: state.tab, search: state.search, sort: state.sort, warningsAvailable }),
@@ -217,8 +239,11 @@ function Workspace({ userId }: { userId: string }) {
   };
   const select = (code: string) => {
     if (code === state.selected) return;
+    const exceptions = Object.keys(state.overrides).length > 0 || !!state.pin || zoomDepth(state, GLOBAL) > 0;
     dispatch({ type: 'select', code });
     announce(`Выбран ${eqLabel(code)}`);
+    // the global range and comparison carry over; local periods, zoom history and the pinned cursor do not
+    if (exceptions) message.info(`Для ${eqLabel(code)} сброшены свои периоды графиков, масштаб и закреплённый курсор`);
   };
   const applyDraft = (d: Draft) => {
     const before = state.sort;
@@ -234,6 +259,19 @@ function Workspace({ userId }: { userId: string }) {
     document.getElementById('trends')?.focus();
     announce(`Период события ${eqLabel(w.equipmentId)}`);
   };
+
+  const feedback = useMemo(() => ({ info: (t: string) => { message.info(t); }, error: (t: string) => { message.error(t); }, announce }), [message, announce]);
+  const time = useTimeActions(state, dispatch, modelTo, bounds, feedback);
+  const pinGlobal = pinOf(state, GLOBAL);
+  // Escape releases a pinned cursor of the linked charts when no dialog, menu or drawer is open
+  useEffect(() => {
+    if (!state.pin || plot || drawer.open || openLayers > 0) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dispatch({ type: 'setPin', pin: null });
+    };
+    document.addEventListener('keydown', on);
+    return () => document.removeEventListener('keydown', on);
+  }, [state.pin, plot, drawer.open, openLayers]);
 
   const location = locateSelection(rows, state.selected, { ...state, warningsAvailable });
   const offPage = state.selected && location?.present && !slice.codes.includes(state.selected);
@@ -308,10 +346,15 @@ function Workspace({ userId }: { userId: string }) {
 
       {state.selected && (
         <TrendOverview equipmentId={state.selected} context={context.data} plots={plots} revealed={state.revealed}
-          plotCount={state.layout.plots.length} time={state.time} range={range} series={series.data}
-          loading={series.loading} error={series.error}
-          onDuration={(m) => dispatch({ type: 'setDuration', minutes: m })} onReturnLive={() => dispatch({ type: 'returnLive' })}
+          plotCount={state.layout.plots.length} time={state.time} range={range} compare={state.compare} compareRange={globalB}
+          sources={plan.sources} overrides={overrides} pin={pinGlobal} series={series.data} loading={series.loading} error={series.error}
+          retrying={series.retrying} bounds={bounds} soloActive={!!state.soloPrev} actions={time}
+          onReturnLive={() => { dispatch({ type: 'returnLive' }); announce('Текущие данные'); }}
+          onReturnAllLive={() => { dispatch({ type: 'returnAllLive' }); announce('Все графики показывают текущие данные'); }}
+          onSyncAll={() => { dispatch({ type: 'clearOverrides' }); announce('Все графики используют общий период'); }}
+          onRestoreSet={() => dispatch({ type: 'restoreSet' })}
           onOpenEditor={() => setDrawer({ open: true, tab: 'plots' })} onOpenPlot={setPlot} onRetry={() => void series.refetch()}
+          onRetrySeries={(pairs) => void series.retry(pairs)}
           onToTable={() => document.getElementById('fleet-table')?.focus()} />
       )}
 
@@ -321,9 +364,15 @@ function Workspace({ userId }: { userId: string }) {
         onApply={applyDraft} onClose={() => setDrawer((d) => ({ ...d, open: false }))} />
 
       {state.selected && (
-        <PlotModal k={plot} equipmentId={state.selected} activeCount={selectedRow?.activeCount ?? null}
-          series={series.data?.series.find((s) => s.key === plot && s.windowId === OVERVIEW_WINDOW)} range={range} onClose={() => setPlot(null)} />
+        <ExpandedPlot k={plot} equipmentId={state.selected} userId={userId} activeCount={selectedRow?.activeCount ?? null}
+          warningsKnown={warningsAvailable && selectedRow?.activeCount != null} context={context.data} modelTo={modelTo} bounds={bounds}
+          state={state} actions={time} onClose={() => setPlot(null)}
+          onSolo={(k) => { dispatch({ type: 'soloPlot', key: k }); setPlot(null); announce(`Показан только «${SIGNALS[k].label}»`); }}
+          onRestoreSet={() => dispatch({ type: 'restoreSet' })}
+          onExplain={(ts) => state.selected && setExplain({ code: state.selected, ts })}
+          onReturnLive={() => dispatch({ type: 'returnLive' })} />
       )}
+      <ExplainModal code={explain?.code ?? null} ts={explain?.ts} onClose={() => setExplain(null)} />
       {!state.selected && snap && !rows.length && <div className="cb-offpage">Нет доступных ТСН</div>}
     </div>
   );

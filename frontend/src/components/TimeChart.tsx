@@ -1,18 +1,25 @@
 import type { EChartsInstance } from 'echarts-for-react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
-import { LineChart } from 'echarts/charts';
+import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkAreaComponent,
   MarkLineComponent,
+  MarkPointComponent,
   TooltipComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 
-echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, MarkLineComponent, CanvasRenderer]);
+// Every module used by the classic charts and the Cobalt expanded chart is registered explicitly.
+echarts.use([
+  LineChart, BarChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, MarkLineComponent,
+  MarkAreaComponent, MarkPointComponent, CanvasRenderer,
+]);
 import { useEffect, useMemo, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { SeriesPoint } from '../api/endpoints';
 import { moscowTime, fmtMsk, PARAM_NAMES } from '../utils/format';
 
@@ -24,6 +31,40 @@ export interface ChartSeries {
   color?: string;
   dashed?: boolean;
   step?: boolean;
+}
+
+/** Keeps the canvas width in step with its container (the wrapper's own resize can miss startup changes). */
+function useResizeToContainer(chart: EChartsInstance | undefined) {
+  useEffect(() => {
+    if (!chart) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width <= 0 || chart.isDisposed()) return;
+      const dw = Math.abs(chart.getWidth() - width) >= 1;
+      const dh = height > 0 && Math.abs(chart.getHeight() - height) >= 1;
+      if (dw || dh) chart.resize(dh ? { width, height } : { width });
+    });
+    observer.observe(chart.getDom());
+    return () => observer.disconnect();
+  }, [chart]);
+}
+
+/**
+ * Low-level ECharts canvas with a caller-built option (line, step, bars, scatter, legend, zoom, mark lines and
+ * areas). Used by the Cobalt expanded chart; `onReady` exposes the instance for pixel ↔ value conversion.
+ */
+export function ChartCanvas({ option, height = 320, onReady, style }: {
+  option: Record<string, unknown>;
+  height?: number;
+  onReady?: (chart: EChartsInstance) => void;
+  style?: CSSProperties;
+}) {
+  const [chart, setChart] = useState<EChartsInstance>();
+  useResizeToContainer(chart);
+  return (
+    <ReactEChartsCore echarts={echarts} option={option} style={{ height, ...style }} notMerge lazyUpdate={false}
+      autoResize={false} onChartReady={(c: EChartsInstance) => { setChart(c); onReady?.(c); }} />
+  );
 }
 
 /** Line chart over time (model time shown in Moscow time). */
@@ -42,15 +83,7 @@ export default function TimeChart({
 }) {
   // The wrapper skips its first resize, which can coincide with a real viewport change during startup.
   const [chart, setChart] = useState<EChartsInstance>();
-  useEffect(() => {
-    if (!chart) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      if (width > 0 && !chart.isDisposed() && Math.abs(chart.getWidth() - width) >= 1) chart.resize({ width });
-    });
-    observer.observe(chart.getDom());
-    return () => observer.disconnect();
-  }, [chart]);
+  useResizeToContainer(chart);
 
   const option = useMemo(
     () => ({

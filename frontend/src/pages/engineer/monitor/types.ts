@@ -117,6 +117,9 @@ export interface SeriesPointDto {
   windowContinuous?: boolean | null;
   provenance?: string | null;
   derived?: boolean;
+  /** ML partial edge hour of a window that is not hour-aligned: no value is reported */
+  edge?: boolean;
+  reason?: ReasonCode | string | null;
 }
 
 export interface SeriesDto {
@@ -137,6 +140,14 @@ export interface SeriesError {
   key: string;
   code: string;
   retryable?: boolean;
+}
+
+/** Error body of the monitor API (400/422/429/503). */
+export interface MonitorErrorBody {
+  code?: string;
+  message?: string;
+  field?: string | null;
+  correlationId?: string | null;
 }
 
 export interface SeriesResponse {

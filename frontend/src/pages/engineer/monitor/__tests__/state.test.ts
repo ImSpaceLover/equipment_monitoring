@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { currentLayout, initialState, monitorReducer, MonitorState, resolveWindow, visiblePlots } from '../state';
+import {
+  currentLayout, effectiveCompare, GLOBAL, globalWindow, initialState, monitorReducer, MonitorState, overriddenPlots, pinOf, plotWindow, resolveWindow,
+  visiblePlots, zoomDepth,
+} from '../state';
 import { BUILTIN_VIEWS, OVERVIEW_LAYOUT } from '../views';
 import { locateSelection, deriveFleet, paginate } from '../fleet';
 import { fixtureSnapshot, MODEL_TO } from '../__fixtures__';
@@ -90,5 +93,69 @@ describe('UI-02 · selection outside the page', () => {
   });
   it('clamps the page index after deletions', () => {
     expect(paginate(['a', 'b'], 5, 6)).toMatchObject({ page: 0, from: 1, to: 2, total: 2 });
+  });
+});
+
+describe('investigation state (TIME-02/03/04, CMP-01)', () => {
+  const R = (from: string, to: string) => ({ from, to });
+  const week = R('2026-07-03T09:00:00Z', '2026-07-10T09:00:00Z');
+  const base = () => run(initialState(), { type: 'select', code: 'TSN-1' }, { type: 'setDuration', minutes: 360 });
+  it('keeps at most ten global zoom steps and «Назад к масштабу» returns the previous window', () => {
+    let s = base();
+    for (let i = 0; i < 12; i++) s = monitorReducer(s, { type: 'zoom', scope: 'global', range: R(`2026-07-10T0${(i % 8) + 1}:00:00Z`, '2026-07-10T09:00:00Z') });
+    expect(zoomDepth(s, GLOBAL)).toBe(10);
+    s = monitorReducer(s, { type: 'zoomBack', scope: GLOBAL });
+    expect(zoomDepth(s, GLOBAL)).toBe(9);
+    for (let i = 0; i < 9; i++) s = monitorReducer(s, { type: 'zoomBack', scope: GLOBAL });
+    expect(zoomDepth(s, GLOBAL)).toBe(0);
+    expect(s.time.mode).toBe('fixed'); // the two oldest steps were dropped
+  });
+  it('a local zoom creates an override; zooming back removes it again', () => {
+    let s = monitorReducer(base(), { type: 'zoom', scope: 'local', equipmentId: 'TSN-1', key: 'V', range: R('2026-07-10T05:00:00Z', '2026-07-10T06:00:00Z'), compare: null });
+    expect(overriddenPlots(s)).toEqual(['V']);
+    expect(plotWindow(s, 'V', MODEL_TO)).toEqual(R('2026-07-10T05:00:00Z', '2026-07-10T06:00:00Z'));
+    expect(globalWindow(s, MODEL_TO)).toEqual(R('2026-07-10T03:00:00Z', MODEL_TO));
+    s = monitorReducer(s, { type: 'zoomBack', scope: 'TSN-1:V' });
+    expect(overriddenPlots(s)).toEqual([]);
+  });
+  it('a fixed week on V survives a global duration change; relinking adopts the global window (T09)', () => {
+    let s = monitorReducer(base(), { type: 'setOverride', override: { equipmentId: 'TSN-1', key: 'V', compare: null,
+      time: { mode: 'fixed', range: week, liveDurationMinutes: 10080, reason: 'period' } } });
+    s = monitorReducer(s, { type: 'setDuration', minutes: 720 });
+    expect(plotWindow(s, 'V', MODEL_TO)).toEqual(week);
+    expect(globalWindow(s, MODEL_TO)).toEqual(R('2026-07-09T21:00:00Z', MODEL_TO));
+    s = monitorReducer(s, { type: 'removeOverride', id: 'TSN-1:V' });
+    expect(plotWindow(s, 'V', MODEL_TO)).toEqual(globalWindow(s, MODEL_TO));
+  });
+  it('a pinned local cursor survives a global change; returnLive clears only the global one', () => {
+    let s = monitorReducer(base(), { type: 'setOverride', override: { equipmentId: 'TSN-1', key: 'V', compare: null, time: { mode: 'live', durationMinutes: 10080 } } });
+    s = monitorReducer(s, { type: 'setPin', pin: { ts: '2026-07-05T00:00:00Z', frozen: week, scope: 'TSN-1:V' } });
+    s = monitorReducer(s, { type: 'setDuration', minutes: 720 });
+    expect(pinOf(s, 'TSN-1:V')?.ts).toBe('2026-07-05T00:00:00Z');
+    s = monitorReducer(s, { type: 'returnLive' });
+    expect(pinOf(s, 'TSN-1:V')).not.toBeNull();
+    s = monitorReducer(s, { type: 'returnAllLive' }); // clears every exception
+    expect([s.time.mode, s.overrides, s.pin]).toEqual(['live', {}, null]);
+  });
+  it('a custom B pins a rolling A (fixA); removing B keeps A', () => {
+    let s = monitorReducer(base(), { type: 'setCompare', compare: { preset: 'custom', customFrom: '2026-07-09T03:00:00Z' }, fixA: R('2026-07-10T03:00:00Z', MODEL_TO) });
+    expect(s.time).toMatchObject({ mode: 'fixed', range: R('2026-07-10T03:00:00Z', MODEL_TO) });
+    s = monitorReducer(s, { type: 'setCompare', compare: null });
+    expect([s.compare, s.time.mode]).toEqual([null, 'fixed']);
+    expect(effectiveCompare(s, 'THETA_H')).toBeNull();
+  });
+  it('«Оставить только этот» and «Вернуть набор» swap the plot set without saving it', () => {
+    let s = monitorReducer(base(), { type: 'soloPlot', key: 'THETA_H' });
+    expect(visiblePlots(s)).toEqual(['THETA_H']);
+    s = monitorReducer(s, { type: 'restoreSet' });
+    expect(visiblePlots(s)).toHaveLength(18);
+    expect(s.soloPrev).toBeNull();
+  });
+  it('changing TSN keeps global range and comparison but clears zoom history and local overrides', () => {
+    let s = run(base(), { type: 'setCompare', compare: { preset: 'day' } }, { type: 'zoom', scope: 'global', range: R('2026-07-10T05:00:00Z', '2026-07-10T06:00:00Z') },
+      { type: 'setOverride', override: { equipmentId: 'TSN-1', key: 'V', compare: null, time: { mode: 'live', durationMinutes: 10080 } } });
+    s = monitorReducer(s, { type: 'select', code: 'TSN-2' });
+    expect([s.compare, zoomDepth(s, GLOBAL), s.overrides]).toEqual([{ preset: 'day' }, 0, {}]);
+    expect(globalWindow(s, MODEL_TO)).toEqual(R('2026-07-10T05:00:00Z', '2026-07-10T06:00:00Z'));
   });
 });

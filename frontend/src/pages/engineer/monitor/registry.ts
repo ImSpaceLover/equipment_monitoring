@@ -198,3 +198,16 @@ export function matchesSignal(k: ColumnKey, query: string): boolean {
   if (q.length < 2) return terms.some((t) => t === q);
   return terms.some((t) => t.includes(q));
 }
+
+/** Axis quantity of a canonical unit: «Температура, °C», «Ток, А». */
+const QUANTITY: Record<string, string> = {
+  degC: 'Температура, °C', A: `Ток, ${unitLabel('A')}`, kV: `Напряжение, ${unitLabel('kV')}`, ratio: 'Отношение, о. е.',
+  position: 'Положение', bool: 'Состояние', events: 'События, шт.', level: 'Уровень 0–4', h: `Часы, ${unitLabel('h')}`,
+  min: `Минуты, ${unitLabel('min')}`, pct: 'Процент, %', MVA: `Мощность, ${unitLabel('MVA')}`,
+};
+export const quantityLabel = (k: ColumnKey) => QUANTITY[SIGNALS[k].unit] ?? SIGNALS[k].label;
+
+/** Overlays compatible with a temperature metric in the expanded chart (CMP-02), up to four lines. */
+export const TEMP_OVERLAYS: SignalKey[] = ['TOP_OIL', 'THETA_O_CALC', 'ML_PREDICTED', 'THETA_H'];
+/** Thermal-model keys whose minute has a calculation explanation («Показать расчёт»). */
+export const EXPLAINABLE: SignalKey[] = ['THETA_H', 'THETA_O_CALC', 'V', 'L', 'REMAINING_LIFE', 'REMAINING_LIFE_PCT'];

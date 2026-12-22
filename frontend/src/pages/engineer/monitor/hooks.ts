@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getStompStatus, onStompStatus } from '../../../api/stomp';
 import { latest, monitorApi, isAbortError } from './api';
 import type { ColumnKey } from './registry';
-import { requestKey } from './series';
+import { mergeSeries, requestKey, retryWindows } from './series';
 import type { EquipmentContext, SeriesResponse, SeriesWindowRequest, Snapshot } from './types';
 
 export const SNAPSHOT_INTERVAL = 15_000;
@@ -137,16 +137,23 @@ export function useEquipmentContext(equipmentId: string | null) {
 
 const CACHE_LIMIT = 8;
 
+export interface SeriesPair { windowId: string; key: string }
+
 /**
- * Batched series of the overview for one unit. Keyed by equipment, keys, resolved windows and resolution.
- * `invalidate()` coalesces live refreshes to one batch per 5 s and pauses while the document is hidden.
+ * Batched series of one request scope (the overview, or the expanded chart). Keyed by user, equipment, keys,
+ * resolved windows, resolution and comparison; obsolete requests are aborted and a generation check keeps a stale
+ * response from repainting a newer context. `invalidate()` coalesces live refreshes to one batch per 5 s and pauses
+ * while the document is hidden. `retry(pairs)` re-requests only the failed series and merges them in.
+ * The per-session cache is bounded and dropped on unmount (logout, other user).
  */
-export function useSeries(equipmentId: string | null, windows: SeriesWindowRequest[], opts: { live: boolean }) {
-  const key = equipmentId && windows.length ? requestKey(equipmentId, windows) : null;
+export function useSeries(equipmentId: string | null, windows: SeriesWindowRequest[], opts: { live: boolean; userId?: string; paused?: boolean }) {
+  const key = equipmentId && windows.length && !opts.paused ? requestKey(equipmentId, windows, opts.userId) : null;
   const cache = useRef(new Map<string, SeriesResponse>());
   const [state, setState] = useState<{ key: string | null; data: SeriesResponse | null; error: unknown; loading: boolean }>(
     { key: null, data: null, error: null, loading: false });
+  const [retrying, setRetrying] = useState<string[]>([]);
   const req = useRef(latest());
+  const retryReq = useRef(latest());
   const lastFetch = useRef(0);
   const pendingTimer = useRef<ReturnType<typeof setTimeout>>();
   const dirty = useRef(false);
@@ -154,18 +161,25 @@ export function useSeries(equipmentId: string | null, windows: SeriesWindowReque
   const args = useRef({ equipmentId, windows, key });
   args.current = { equipmentId, windows, key };
 
+  const remember = (k: string, resp: SeriesResponse) => {
+    cache.current.delete(k);
+    cache.current.set(k, resp);
+    while (cache.current.size > CACHE_LIMIT) cache.current.delete(cache.current.keys().next().value as string);
+  };
+
   const fetchNow = useCallback(async () => {
     const { equipmentId: id, windows: w, key: k } = args.current;
     if (!id || !k) return;
     const r = req.current.start();
+    retryReq.current.cancel();
+    setRetrying([]);
     lastFetch.current = Date.now();
     dirty.current = false;
     setState((s) => (s.key === k ? { ...s, loading: true } : { key: k, data: cache.current.get(k) ?? null, error: null, loading: true }));
     try {
       const resp = await monitorApi.series(id, w, r.signal);
-      if (!r.isCurrent() || resp?.equipmentId !== args.current.equipmentId) return;
-      cache.current.set(k, resp);
-      while (cache.current.size > CACHE_LIMIT) cache.current.delete(cache.current.keys().next().value as string);
+      if (!r.isCurrent() || args.current.key !== k || resp?.equipmentId !== args.current.equipmentId) return;
+      remember(k, resp);
       setState({ key: k, data: resp, error: null, loading: false });
     } catch (e) {
       if (isAbortError(e) || !r.isCurrent()) return;
@@ -173,17 +187,43 @@ export function useSeries(equipmentId: string | null, windows: SeriesWindowReque
     }
   }, []);
 
+  const retry = useCallback(async (pairs: SeriesPair[]) => {
+    const { equipmentId: id, windows: w, key: k } = args.current;
+    if (!id || !k || !pairs.length) return;
+    const sub = retryWindows(w, pairs);
+    if (!sub.length) return;
+    const all = sub.flatMap((x) => x.keys.map((key) => ({ windowId: x.id, key })));
+    const r = retryReq.current.start();
+    setRetrying(all.map((p) => `${p.windowId}:${p.key}`));
+    try {
+      const resp = await monitorApi.series(id, sub, r.signal);
+      if (!r.isCurrent() || args.current.key !== k || resp?.equipmentId !== args.current.equipmentId) return;
+      setState((s) => {
+        if (s.key !== k || !s.data) return s;
+        const data = mergeSeries(s.data, resp, all);
+        remember(k, data);
+        return { ...s, data };
+      });
+    } catch (e) {
+      if (isAbortError(e) || !r.isCurrent()) return;
+      // the series stay marked as failed; the scoped «Повторить» remains available
+    } finally {
+      if (r.isCurrent()) setRetrying([]);
+    }
+  }, []);
+
   useEffect(() => {
     clearTimeout(pendingTimer.current);
+    pendingTimer.current = undefined;
     if (!key) {
       req.current.cancel();
+      retryReq.current.cancel();
       setState({ key: null, data: null, error: null, loading: false });
       return;
     }
     void fetchNow();
   }, [key, fetchNow]);
 
-  // a different unit: drop its cache entries' visibility immediately (state key check below)
   const invalidate = useCallback(() => {
     if (!opts.live) return; // fixed windows stay unchanged unless explicitly refreshed
     dirty.current = true;
@@ -203,6 +243,7 @@ export function useSeries(equipmentId: string | null, windows: SeriesWindowReque
   useEffect(() => () => {
     clearTimeout(pendingTimer.current);
     req.current.cancel();
+    retryReq.current.cancel();
     cache.current.clear();
   }, []);
 
@@ -212,7 +253,9 @@ export function useSeries(equipmentId: string | null, windows: SeriesWindowReque
     data: current ? state.data : (key ? cache.current.get(key) ?? null : null),
     error: current ? state.error : null,
     loading: current ? state.loading : !!key,
+    retrying,
     refetch: fetchNow,
+    retry,
     invalidate,
   };
 }

@@ -38,52 +38,98 @@ def parse(ts):
     return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
-def series_points(unit, key, start, end, max_points):
-    """Buckets of [start, end) aligned from start (ML: whole UTC hours), with the fixture scenarios."""
+STATS = {"TAP_POS": "last", "FANS_ON": "last", "ML_EXCEED_HOURS": "last", "L": "last", "REMAINING_LIFE": "last",
+         "REMAINING_LIFE_PCT": "last", "ML_RESIDUAL_LEVEL": "max", "EVENT_COUNT": "count"}
+UNITS_OF = {"TOP_OIL": "degC", "THETA_H": "degC", "AMBIENT": "degC", "THETA_O_CALC": "degC", "ML_PREDICTED": "degC", "E": "degC"}
+ARCHIVE_FROM = parse("2026-07-01T00:00:00Z")
+# T11: period B loses coverage — TSN-10 ML history starts on 09.07 08:00 MSK
+ML_FROM = {"TSN-10": parse("2026-07-09T05:00:00Z")}
+# T10 / Figure 3: hot spot of TSN-1 at 09:00–09:05 MSK is 94.3 °C on 10.07 and 85.8 °C on 09.07
+FIG3 = {parse("2026-07-10T06:00:00Z"): 94.3, parse("2026-07-09T06:00:00Z"): 85.8}
+
+
+def theta_h_minute(t):
+    """Minute values of the TSN-1 hot spot shaped like Figure 3: a peak near 09:00 MSK, yesterday about 8 °C cooler there."""
+    for start, v in FIG3.items():
+        if start <= t < start + timedelta(minutes=5):
+            return v
+    day = parse("2026-07-10T03:00:00Z") if t >= parse("2026-07-10T00:00:00Z") else parse("2026-07-09T03:00:00Z")
+    m = (t - day).total_seconds() / 60
+    if day.day == 10:
+        return 89.0 + 5.2 * math.exp(-(((m - 180) / 55) ** 2)) + 3.0 * math.exp(-(((m - 320) / 40) ** 2)) + 0.5 * math.sin(m / 9)
+    return 86.4 + 2.8 * math.exp(-(((m - 110) / 30) ** 2)) + 5.5 * math.exp(-(((m - 340) / 35) ** 2)) - 0.8 * math.exp(-(((m - 180) / 25) ** 2)) \
+        + 0.4 * math.sin(m / 8)
+
+
+def pick_step(dur, max_points, key, requested=None):
+    step = requested or next((s for s in STEPS if math.ceil(dur / s) <= max_points), STEPS[-1])
+    return max(step, 3600) if key in ML_KEYS else step
+
+
+def series_points(unit, key, start, end, max_points, requested=None):
+    """Buckets of [start, end) aligned from start (ML: whole UTC hours, partial edge hours marked), with the fixture scenarios."""
     dur = (end - start).total_seconds()
-    step = next((s for s in STEPS if math.ceil(dur / s) <= max_points), STEPS[-1])
-    if key in ML_KEYS:
-        step = max(step, 3600)
-        start = start.replace(minute=0, second=0) + (timedelta(hours=1) if start.minute or start.second else timedelta())
+    step = pick_step(dur, max_points, key, requested)
     base = unit["values"][key]["value"]
     last = parse(unit["lastSampleTs"]) + timedelta(minutes=1)
-    idx = int(unit["equipmentId"].split("-")[1])
-    pts, t = [], start
+    eq = unit["equipmentId"]
+    idx = int(eq.split("-")[1])
+    sc = FIX["scenarios"]
+    pts = []
+    if key in ML_KEYS:
+        t = start.replace(minute=0, second=0)
+    else:
+        t = start
     while t < end:
-        nxt = min(t + timedelta(seconds=step), end)
+        nxt = t + timedelta(seconds=step)
+        lo, hi = max(t, start), min(nxt, end)
+        if key in ML_KEYS and (lo != t or hi != nxt):
+            pts.append(dict(ts=iso(lo), to=iso(hi), value=None, quality="missing", edge=True))
+            t = nxt
+            continue
         x = (t - start).total_seconds() / max(dur, 1)
-        if base is None or isinstance(base, bool) and key != "FANS_ON":
-            base_v = 1 if key == "FANS_ON" else None
-        else:
-            base_v = base
         v = None
-        if key == "FANS_ON":
+        minutes = max(1, int((hi - lo).total_seconds() // 60))
+        if key == "THETA_H" and eq == "TSN-1":
+            vals = [theta_h_minute(lo + timedelta(minutes=i)) for i in range(minutes)]
+            v = round(sum(vals) / len(vals), 2)
+        elif key == "FANS_ON":
             v = 1 if (math.sin(x * 9 + idx) > -0.2) else 0
-        elif base_v is not None:
+        elif base is not None and not isinstance(base, bool):
             if key in ("TAP_POS", "ML_RESIDUAL_LEVEL", "ML_EXCEED_HOURS"):
-                v = max(0, round(base_v - (1 if x < 0.7 else 0) * (1 if base_v else 0)))
+                v = max(0, round(base - (1 if x < 0.7 else 0) * (1 if base else 0)))
             elif key == "EVENT_COUNT":
                 v = 1 if int(x * 97 + idx) % 17 == 0 else 0
-            elif key in ("L",):
-                v = round(base_v - (1 - x) * 1440, 0)
+            elif key == "L":
+                v = round(base - (1 - x) * 1440, 0)
             elif key == "REMAINING_LIFE":
-                v = round(base_v + (1 - x) * 24, 0)
+                v = round(base + (1 - x) * 24, 0)
             else:
-                amp = max(abs(base_v) * 0.03, 0.2)
-                v = round(base_v + amp * (math.sin(x * 12 + idx) * 0.6 + (x - 1) * 0.8), 2)
+                amp = max(abs(base) * 0.03, 0.2)
+                v = round(base + amp * (math.sin(x * 12 + idx) * 0.6 + (x - 1) * 0.8), 2)
         quality = "valid" if v is not None else "missing"
-        if t >= last:
+        if t >= last or t < ARCHIVE_FROM or (key in ML_KEYS and t < ML_FROM.get(eq, ARCHIVE_FROM)):
             v, quality = None, "missing"
-        sc = FIX["scenarios"]
         for name in ("missingHour", "restored"):
             m = sc[name]
-            if m["equipmentId"] == unit["equipmentId"] and m["key"] == key and parse(m["from"]) <= t < parse(m["to"]):
+            if m["equipmentId"] == eq and m["key"] == key and parse(m["from"]) <= t < parse(m["to"]):
                 v, quality = None, "missing" if name == "missingHour" else "restored"
-        p = dict(ts=iso(t), to=iso(nxt), value=v, quality=quality, valid=0 if v is None else 1, expected=1, invalid=0,
-                 restored=1 if quality == "restored" else 0)
+        expected = 1 if key in ML_KEYS else minutes
+        p = dict(ts=iso(lo), to=iso(hi), value=v, quality=quality, valid=0 if v is None else expected, expected=expected, invalid=0,
+                 restored=expected if quality == "restored" else 0)
+        if quality == "restored" and base is not None:
+            p["restoredValue"] = round(base - 0.4, 2)
         if key in ML_KEYS:
             ver = sc["mlVersionChange"]
-            p["modelVersion"] = ver["from"] if unit["equipmentId"] == ver["equipmentId"] and t < parse(ver["at"]) else "v7"
+            p["modelVersion"] = ver["from"] if eq == ver["equipmentId"] and t < parse(ver["at"]) else "v7"
+            if v is not None and key == "ML_PREDICTED":
+                p.update(predicted=v, measured=round(v + 0.6 * math.sin(x * 7 + idx) + 0.4, 2))
+            if v is not None and key == "E":
+                p.update(fit=0.79, E=v)
+            if v is not None and key == "ML_EXCEED_HOURS":
+                p.update(exceedCount=v, windowSize=6, windowContinuous=True)
+        if key in ("TAP_POS", "FANS_ON"):
+            p["changeCount"] = 1 if v is not None and int(x * 40) % 9 == 0 else 0
         pts.append(p)
         t = nxt
     return step, pts
@@ -102,6 +148,7 @@ class Backend:
         self.series_calls = []
         self.context_calls = []
         self.monitor_mode = False
+        self.fail_keys = set()  # (windowId, key) pairs answered with a per-series error
 
     def monitor_rows(self, fields):
         rows = []
@@ -132,19 +179,44 @@ class Backend:
             return route.fulfill(json=dict(
                 equipmentId=unit["equipmentId"], name=unit["name"], location=unit["location"],
                 ratedPower=dict(value=rp["value"], unit="MVA", source=rp["source"], effectiveFrom=rp["effectiveFrom"]),
-                modelTo=FIX["modelTo"], lastSampleTs=unit["lastSampleTs"], extents={}, cadenceSeconds={}, warningsAvailable=True,
+                modelTo=FIX["modelTo"], lastSampleTs=unit["lastSampleTs"], extents=self.extents(unit), cadenceSeconds={}, warningsAvailable=True,
                 activeCount=sum(w["status"] == "active" for w in open_), acknowledgedCount=sum(w["status"] == "acknowledged" for w in open_),
                 warnings=open_, evidence={str(w["id"]): FIX["evidence"][str(w["id"])] for w in open_ if str(w["id"]) in FIX["evidence"]},
                 nextCursor=None))
         body = route.request.post_data_json
         self.series_calls.append((unit["equipmentId"], body))
-        out = []
+        out, errors = [], []
         for w in body["windows"]:
+            a, b = parse(w["from"]), parse(w["to"])
+            dur = (b - a).total_seconds()
+            if b <= a or dur < 60 or dur > 31 * 86400 or b > parse(FIX["modelTo"]):
+                return route.fulfill(status=422, json=dict(code="invalid_window", message="Недопустимый период", field="windows[].to",
+                                                           correlationId="c-test"))
+            if w.get("stepSeconds") and math.ceil(dur / w["stepSeconds"]) > w.get("maxPoints", 240):
+                return route.fulfill(status=422, json=dict(code="too_many_points", message="Слишком много точек", field="stepSeconds",
+                                                           correlationId="c-test"))
             for key in w["keys"]:
-                step, pts = series_points(unit, key, parse(w["from"]), parse(w["to"]), w.get("maxPoints", 240))
-                out.append(dict(windowId=w["id"], key=key, unit="", source=unit["values"][key]["source"], stat="mean",
-                                stepSeconds=step, **{"from": w["from"]}, to=w["to"], points=pts, reason=None))
-        return route.fulfill(json=dict(equipmentId=unit["equipmentId"], series=out, errors=[]))
+                if (w["id"], key) in self.fail_keys:
+                    errors.append(dict(windowId=w["id"], key=key, code="data_unavailable", retryable=True))
+                    continue
+                step, pts = series_points(unit, key, a, b, w.get("maxPoints", 240), w.get("stepSeconds"))
+                out.append(dict(windowId=w["id"], key=key, unit=UNITS_OF.get(key, ""), source=unit["values"][key]["source"],
+                                stat=STATS.get(key, "mean"), stepSeconds=float(step), **{"from": w["from"]}, to=w["to"], points=pts,
+                                reason=None))
+        return route.fulfill(json=dict(equipmentId=unit["equipmentId"], series=out, errors=errors))
+
+    def extents(self, unit):
+        last = iso(parse(unit["lastSampleTs"]) + timedelta(minutes=1))
+        ml_to = iso(parse(unit["lastSampleTs"]).replace(minute=0) + timedelta(hours=1))
+        out = {}
+        for key in unit["values"]:
+            if key == "RATED_POWER_MVA":
+                continue
+            if key in ML_KEYS:
+                out[key] = {"from": iso(ML_FROM.get(unit["equipmentId"], ARCHIVE_FROM)), "to": ml_to}
+            else:
+                out[key] = {"from": iso(ARCHIVE_FROM), "to": last}
+        return out
 
     def monitor_ack(self, route, wid, query):
         w = next((x for x in self.mwarnings if x["id"] == wid), None)
@@ -236,6 +308,247 @@ def rows_of(page):
 
 def first_codes(page, n=6):
     return [rows_of(page).nth(i).get_attribute("data-code") for i in range(n)]
+
+
+def wait_plots(page, n=18):
+    page.wait_for_function(f"() => document.querySelectorAll('.cb-plot svg').length >= {n}")
+
+
+def type_minute(page, selector, value):
+    field = page.locator(selector)
+    field.click()
+    field.fill(value)
+    field.press("Enter")
+
+
+def exact_period(page, start, end, dialog="period-dialog"):
+    page.get_by_test_id(dialog).get_by_role("radio", name="Точный период").click()
+    type_minute(page, "#period-from", start)
+    type_minute(page, "#period-to", end)
+
+
+def open_expanded(page, key):
+    page.get_by_test_id(f"plot-{key}").locator(".cb-plot-open").click()
+    expect(page.get_by_test_id("expanded-plot")).to_be_visible()
+    page.wait_for_function("() => !document.querySelector('.cb-xmodal[class*=zoom-]')")  # opening animation done
+
+
+def pin_bucket(page, steps):
+    overlay = page.get_by_test_id("xplot-overlay")
+    overlay.focus()
+    overlay.press("Home")
+    for _ in range(steps):
+        overlay.press("ArrowRight")
+    overlay.press("Enter")
+    expect(page.get_by_test_id("pin-label")).to_be_visible()
+
+
+def windows_of(api, expanded=False):
+    """Windows of the last overview request, or of the last expanded-chart request (1,200-point budget)."""
+    for _, body in reversed(api.series_calls):
+        if expanded == any(w.get("maxPoints") == 1200 for w in body["windows"]):
+            return {w["id"]: w for w in body["windows"]}
+    raise AssertionError("no matching series request")
+
+
+def check_period_exact(page, api):
+    """T08 · exact period 06:00–12:00 MSK: validation, one UTC query, only 06:00…11:59 buckets (any browser timezone)."""
+    wait_plots(page)
+    calls = len(api.series_calls)
+    page.get_by_test_id("period-menu").click()
+    page.get_by_role("menuitem", name="Точный период…").click()
+    error = page.get_by_test_id("period-error")
+    exact_period(page, "10.07.2026 12:00", "10.07.2026 06:00")
+    expect(error).to_have_text("Конец периода должен быть позже начала")
+    expect(page.get_by_test_id("period-dialog-ok")).to_be_disabled()
+    type_minute(page, "#period-to", "10.07.2026 13:00")
+    expect(error).to_contain_text("Конец периода не может быть позже последних данных модели")
+    type_minute(page, "#period-from", "01.06.2026 00:00")
+    type_minute(page, "#period-to", "10.07.2026 00:00")
+    expect(error).to_have_text("Период должен быть не длиннее 31 суток")
+    page.get_by_role("button", name="Отмена").click()  # cancel leaves the charts untouched
+    assert len(api.series_calls) == calls and page.get_by_test_id("history").count() == 0
+    page.get_by_test_id("period-menu").click()
+    page.get_by_role("menuitem", name="Точный период…").click()
+    exact_period(page, "10.07.2026 06:00", "10.07.2026 12:00")
+    expect(error).to_have_text("Длительность 6 ч")
+    page.get_by_test_id("period-dialog-ok").click()
+    expect(page.get_by_test_id("history")).to_contain_text("10.07.2026 06:00 МСК – 10.07.2026 12:00 МСК")
+    wait_plots(page)
+    a = windows_of(api)["A"]
+    assert (a["from"], a["to"]) == ("2026-07-10T03:00:00Z", "2026-07-10T09:00:00Z"), a
+    open_expanded(page, "THETA_H")
+    expect(page.get_by_test_id("xplot-period")).to_contain_text("10.07.2026")
+    expect(page.get_by_test_id("xplot-step")).to_contain_text("Шаг 1 мин")
+    page.get_by_test_id("show-values").click()
+    rows = page.get_by_test_id("values-table").locator("tbody tr")
+    expect(rows).to_have_count(360)
+    first, last = rows.first.locator("td").first.inner_text(), rows.last.locator("td").first.inner_text()
+    assert first.startswith("10.07.2026 06:00") or first.startswith("06:00"), first
+    assert "11:59" in last and "05:59" not in first, last
+    page.get_by_role("button", name="Закрыть").click()
+    page.get_by_test_id("history").get_by_role("button", name="К текущим данным").click()
+    expect(page.get_by_test_id("history")).to_have_count(0)
+
+
+def check_investigation(page, api):
+    """T08–T11, T16 retry and T18 basics on the expanded chart (Figure 3)."""
+    shots = os.getenv("GUI_SCREENSHOTS")
+    page.set_viewport_size(dict(width=1440, height=1000))
+    check_period_exact(page, api)
+
+    # T09 · global live 6 h, fixed week on V; global 12 h keeps V; zoom V; relink
+    page.get_by_role("button", name="6 ч", exact=True).click()
+    wait_plots(page)
+    open_expanded(page, "V")
+    page.get_by_test_id("own-period").click()
+    exact_period(page, "03.07.2026 12:00", "10.07.2026 12:00")
+    page.get_by_test_id("period-dialog-ok").click()
+    expect(page.get_by_test_id("local-chip")).to_be_visible()
+    expect(page.get_by_test_id("xplot-period")).to_contain_text("03.07.2026")
+    page.get_by_role("button", name="Закрыть").click()
+    expect(page.get_by_test_id("overrides-note")).to_contain_text("Свой период у 1 графика")
+    page.get_by_role("button", name="12 ч", exact=True).click()
+    wait_plots(page)
+    expect(page.get_by_test_id("local-V")).to_contain_text("03.07.2026 12:00 – 10.07.2026 12:00 МСК")
+    ws = windows_of(api)
+    assert (ws["A"]["from"], ws["A"]["to"]) == ("2026-07-09T21:00:00Z", "2026-07-10T09:00:00Z") and "V" not in ws["A"]["keys"], ws
+    local = [w for w in ws.values() if w["keys"] == ["V"]]
+    assert len(local) == 1 and (local[0]["from"], local[0]["to"]) == ("2026-07-03T09:00:00Z", "2026-07-10T09:00:00Z"), ws
+    expect(page.get_by_test_id("model-time")).to_have_text("10.07.2026 · 12:00 МСК")  # table stays current
+    if shots:
+        page.locator("#trends").screenshot(path=Path(shots) / "cobalt-overview-local-1440.png")
+    open_expanded(page, "V")
+    box = page.get_by_test_id("xplot-overlay").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + box["height"] / 2, steps=5)
+    page.mouse.up()
+    expect(page.get_by_test_id("zoom-back")).to_be_enabled()
+    expect(page.get_by_test_id("xplot-period")).not_to_contain_text("03.07.2026")
+    page.get_by_test_id("zoom-back").click()
+    expect(page.get_by_test_id("xplot-period")).to_contain_text("03.07.2026")
+    page.get_by_test_id("relink").click()
+    expect(page.get_by_test_id("own-period")).to_be_visible()
+    page.get_by_role("button", name="Закрыть").click()
+    expect(page.get_by_test_id("overrides-note")).to_have_count(0)
+    wait_plots(page)
+    ws = windows_of(api)
+    assert list(ws) == ["A"] and "V" in ws["A"]["keys"] and ws["A"]["from"] == "2026-07-09T21:00:00Z", ws
+
+    # T10 · Figure 3: THETA_H local 06:00–12:00, B «На сутки раньше», step 5 min, cursor pinned at 09:00
+    open_expanded(page, "THETA_H")
+    page.get_by_test_id("own-period").click()
+    exact_period(page, "10.07.2026 06:00", "10.07.2026 12:00")
+    page.get_by_test_id("period-dialog-ok").click()
+    page.get_by_test_id("xplot-compare").click()
+    page.get_by_role("menuitem", name="На сутки раньше").click()
+    page.get_by_test_id("xplot-step").click()
+    page.get_by_role("menuitem", name="5 мин", exact=True).click()
+    expect(page.get_by_test_id("xplot-step")).to_contain_text("Шаг 5 мин")
+    pin_bucket(page, 36)
+    expect(page.get_by_test_id("pin-label")).to_contain_text("Курсор закреплён +03:00")
+    expect(page.get_by_test_id("read-A")).to_contain_text("10.07.2026 09:00–09:05 МСК")
+    expect(page.get_by_test_id("read-B")).to_contain_text("09.07.2026 09:00–09:05 МСК")
+    expect(page.get_by_test_id("value-A")).to_have_text("94,3\u00a0°C")
+    expect(page.get_by_test_id("value-B")).to_have_text("85,8\u00a0°C")
+    expect(page.get_by_test_id("delta")).to_contain_text("+8,5\u00a0°C")
+    expect(page.get_by_test_id("read-A")).to_contain_text("5 из 5 минут")
+    expect(page.get_by_test_id("xplot-intervals")).to_contain_text("A 10.07.2026 06:00–12:00 МСК")
+    expect(page.get_by_test_id("xplot-intervals")).to_contain_text("B 09.07.2026 06:00–12:00 МСК")
+    ws = windows_of(api, True)
+    assert ws["B"]["compareTo"] == "A" and ws["B"]["stepSeconds"] == ws["A"]["stepSeconds"] == 300, ws
+    assert (ws["B"]["from"], ws["B"]["to"]) == ("2026-07-09T03:00:00Z", "2026-07-09T09:00:00Z"), ws
+    if shots:
+        page.screenshot(path=Path(shots) / "cobalt-expanded-compare-1440.png")
+    for width in (390, 768, 1280, 1440):
+        page.set_viewport_size(dict(width=width, height=1300 if width == 390 else 1000))
+        page.wait_for_function("document.documentElement.scrollWidth <= window.innerWidth")
+        overflow = page.evaluate("() => { const c = document.querySelector('.cb-xmodal .ant-modal-content'); return c.scrollWidth - c.clientWidth; }")
+        assert overflow <= 1, (width, overflow)
+        if shots and width == 390:
+            page.wait_for_timeout(400)  # let the chart and the full-screen layout settle
+            page.screenshot(path=Path(shots) / "cobalt-expanded-compare-390.png")
+    page.set_viewport_size(dict(width=1440, height=1000))
+    # Escape releases the cursor first; the chart stays open
+    page.get_by_test_id("xplot-overlay").press("Escape")
+    expect(page.get_by_test_id("pin-label")).to_have_count(0)
+    expect(page.get_by_test_id("expanded-plot")).to_be_visible()
+    # previous period and a custom start: B always lasts as long as A
+    page.get_by_test_id("xplot-compare").click()
+    page.get_by_role("menuitem", name="Предыдущий период").click()
+    expect(page.get_by_test_id("xplot-intervals")).to_contain_text("B 10.07.2026 00:00–06:00 МСК")
+    page.get_by_test_id("xplot-compare").click()
+    page.get_by_role("menuitem", name="Выбрать начало B…").click()
+    type_minute(page, "#compare-from", "08.07.2026 06:00")
+    expect(page.get_by_test_id("compare-end")).to_contain_text("08.07.2026 12:00")
+    page.get_by_test_id("compare-start-dialog-ok").click()
+    expect(page.get_by_test_id("xplot-intervals")).to_contain_text("B 08.07.2026 06:00–12:00 МСК")
+    ws = windows_of(api, True)
+    assert (ws["B"]["from"], ws["B"]["to"]) == ("2026-07-08T03:00:00Z", "2026-07-08T09:00:00Z"), ws
+    page.get_by_test_id("xplot-compare").click()
+    page.get_by_role("menuitem", name="Убрать сравнение").click()
+    expect(page.get_by_test_id("read-B")).to_have_count(0)
+    expect(page.get_by_test_id("xplot-period")).to_contain_text("10.07.2026")
+    expect(page.get_by_test_id("xplot-period")).to_contain_text("06:00")
+    page.get_by_test_id("relink").click()
+    page.get_by_role("button", name="Закрыть").click()
+    expect(page.locator(":focus")).to_have_class("cb-plot-open")  # focus returns to the opened chart
+
+    # T11 · TSN-10 ML: no B coverage before 09.07 08:00, v6 → v7 at 10.07 06:00, unaligned custom B
+    search = page.get_by_label("Найти ТСН по номеру, наименованию или месту")
+    search.fill("ТСН-10")
+    page.get_by_test_id("fleet-row-TSN-10").locator(".eq-btn").click()
+    search.fill("")
+    expect(page.get_by_test_id("trend-title")).to_have_text("Параметры ТСН-10")
+    wait_plots(page)
+    open_expanded(page, "ML_PREDICTED")
+    page.get_by_test_id("own-period").click()
+    exact_period(page, "10.07.2026 05:00", "10.07.2026 12:00")
+    page.get_by_test_id("period-dialog-ok").click()
+    page.get_by_test_id("xplot-compare").click()
+    page.get_by_role("menuitem", name="На сутки раньше").click()
+    expect(page.get_by_test_id("xplot-step")).to_contain_text("Шаг 1 ч")
+    expect(page.get_by_test_id("version-note")).to_contain_text("v6 → v7")
+    ws = windows_of(api, True)
+    assert ws["A"]["stepSeconds"] == 3600 and ws["A"]["from"] == "2026-07-10T02:00:00Z", ws
+    assert ws["B"]["from"] == "2026-07-09T02:00:00Z" and ws["B"]["stepSeconds"] == 3600, ws
+    pin_bucket(page, 0)  # 05:00: B has no ML history yet
+    expect(page.get_by_test_id("value-A")).not_to_have_text("—")
+    expect(page.get_by_test_id("value-B")).to_have_text("—")
+    expect(page.get_by_test_id("delta-reason")).to_be_visible()
+    for _ in range(4):  # 09:00: A is v7, B is v6
+        page.get_by_test_id("xplot-overlay").press("ArrowRight")
+    expect(page.get_by_test_id("read-A")).to_contain_text("10.07.2026 09:00–10:00 МСК")
+    expect(page.get_by_test_id("delta-reason")).to_contain_text("v7 в A и v6 в B")
+    page.get_by_test_id("show-values").click()
+    first = page.get_by_test_id("values-table").locator("tbody tr").first
+    expect(first).to_contain_text("—")  # the B gap stays a gap
+    page.get_by_test_id("show-values").click()
+    page.get_by_test_id("xplot-compare").click()
+    page.get_by_role("menuitem", name="Выбрать начало B…").click()
+    type_minute(page, "#compare-from", "09.07.2026 08:30")
+    page.get_by_test_id("compare-start-dialog-ok").click()
+    expect(page.get_by_test_id("delta-reason")).to_contain_text("Выровняйте по часам")
+    assert windows_of(api, True)["B"]["from"] == "2026-07-09T05:30:00Z", windows_of(api, True)
+    page.get_by_test_id("delta").get_by_role("button", name="Выровнять по часам").click()
+    expect(page.get_by_test_id("xplot-intervals")).to_contain_text("B 09.07.2026 08:00")
+    page.get_by_test_id("relink").click()
+    page.get_by_role("button", name="Закрыть").click()
+
+    # T16 · only one chart fails; «Повторить» re-requests that series alone
+    api.fail_keys = {("A", "K")}
+    page.get_by_role("button", name="24 ч", exact=True).click()
+    expect(page.get_by_test_id("failed-K")).to_contain_text("Не удалось загрузить")
+    expect(page.get_by_test_id("val-K")).to_have_text("—")
+    expect(page.locator("[data-testid^=failed-]")).to_have_count(1)
+    api.fail_keys = set()
+    calls = len(api.series_calls)
+    page.get_by_test_id("failed-K").get_by_role("button", name=re.compile("Повторить")).click()
+    expect(page.get_by_test_id("failed-K")).to_have_count(0)
+    retry = api.series_calls[calls][1]["windows"]
+    assert len(api.series_calls) == calls + 1 and [(w["id"], w["keys"]) for w in retry] == [("A", ["K"])], retry
+    expect(page.get_by_test_id("val-K")).not_to_have_text("—")
 
 
 def check_cobalt(page, api):
@@ -435,7 +748,9 @@ def check_layout(page, name, widths=(375, 768, 1280)):
 
 
 def check(browser, role):
-    page = browser.new_page(viewport=dict(width=1280, height=920))
+    # T08 is repeated in a browser whose own timezone is not Moscow
+    context = browser.new_context(viewport=dict(width=1280, height=920), timezone_id="America/New_York") if role == "engineer-timezone" else None
+    page = context.new_page() if context else browser.new_page(viewport=dict(width=1280, height=920))
     page.set_default_timeout(10000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -452,6 +767,14 @@ def check(browser, role):
     if role == "engineer":
         api.monitor_mode = True
         check_cobalt(page, api)
+    elif role == "engineer-investigation":
+        api.monitor_mode = True
+        check_investigation(page, api)
+    elif role == "engineer-timezone":
+        api.monitor_mode = True
+        assert page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone") == "America/New_York"
+        page.set_viewport_size(dict(width=1440, height=1000))
+        check_period_exact(page, api)
     elif role == "engineer-classic":
         # rollback path: the previous engineer screen stays reachable
         page.goto(BASE + "/engineer/classic")
@@ -515,13 +838,15 @@ def check(browser, role):
         check_layout(page, role)
     assert not errors, errors
     page.close()
+    if context:
+        context.close()
     print("PASS", role, flush=True)
 
 
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        roles = ["engineer", "engineer-classic", "admin", "operator", "lab", "demo"]
+        roles = ["engineer", "engineer-investigation", "engineer-timezone", "engineer-classic", "admin", "operator", "lab", "demo"]
         for role in [r for r in roles if r in os.getenv("GUI_ROLES", ",".join(roles)).split(",")]:
             check(browser, role)
         browser.close()
