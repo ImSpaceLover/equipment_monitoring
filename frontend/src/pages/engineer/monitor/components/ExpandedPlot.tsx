@@ -11,7 +11,7 @@ import {
   buildOption, COLOR_A, COLOR_B, GRID, OVERLAY_COLORS, PlotLine, xTicks, yDomain,
 } from '../chart';
 import {
-  bucketLabel, comparePoints, counterpart, coverageText, exceedText, pointAt, pointLines, pointValueText, statLabel,
+  bucketLabel, comparePoints, counterpart, coverageText, exceedText, pointAt, pointLines, pointValueText, statLabel, fitGuide, recordedFit,
 } from '../compare';
 import { intervalLabel, mskDate, mskDateTime, mskTime, Range, toIso, toMs } from '../format';
 import { headerHint } from '../hints';
@@ -155,16 +155,23 @@ function PlotBody(p: ExpandedPlotProps & { k: SignalKey; narrow: boolean }) {
         pick: (x) => x.measured, name: 'Масло, среднее за час (измерение)',
       });
     }
-    if (k === 'E' && sA?.points.some((x) => typeof x.fit === 'number')) {
-      lines.push({ id: 'fit', key: 'E', color: '#7d8aa3', marker: 'circle', points: sA.points, origin: 0, kind: 'step', dotted: true, width: 1.4,
-        pick: (x) => x.fit, name: 'Порог FIT за час (записанный)' });
-      lines.push({ id: 'fit-', key: 'E', color: '#7d8aa3', marker: 'circle', points: sA.points, origin: 0, kind: 'step', dotted: true, width: 1.4,
-        pick: (x) => (typeof x.fit === 'number' ? -x.fit : null), name: 'Порог FIT за час (записанный)' });
-    }
   }
-  const legendId = (id: string) => (id === 'fit-' ? 'fit' : id);
+  // ±FIT guides only from the FIT recorded for each hour (unknown hours get no guide), for A and, when comparing, B
+  const guideSources: { id: string; s: SeriesDto | undefined; origin: number }[] = k === 'E'
+    ? [{ id: 'fit', s: sA, origin: offsetMode ? aFrom : 0 }, ...(offsetMode ? [{ id: 'fitB', s: sB, origin: bFrom }] : [])] : [];
+  for (const g of guideSources) {
+    if (!g.s || !g.s.points.some((x) => recordedFit(x) !== null)) continue;
+    const name = g.id === 'fit' ? `Порог ±FIT за час (записанный)${offsetMode ? ' · A' : ''}` : 'Порог ±FIT за час (записанный) · B';
+    const color = g.id === 'fit' ? '#7d8aa3' : '#b49abc';
+    lines.push({ id: g.id, key: 'E', color, marker: 'circle', points: g.s.points, origin: g.origin, kind: 'step', dotted: true, width: 1.4,
+      pick: recordedFit, name });
+    lines.push({ id: `${g.id}-`, key: 'E', color, marker: 'circle', points: g.s.points, origin: g.origin, kind: 'step', dotted: true, width: 1.4,
+      pick: (x) => { const f = recordedFit(x); return f === null ? null : -f; }, name });
+  }
+  const legendId = (id: string) => (id.endsWith('-') ? id.slice(0, -1) : id);
   const visible = lines.filter((l) => !hidden.includes(legendId(l.id)));
-  const legend = lines.filter((l) => l.id !== 'fit-');
+  const legend = lines.filter((l) => !l.id.endsWith('-'));
+  const fitA = k === 'E' && sA ? fitGuide(sA.points) : null;
 
   // ---------- geometry ----------
   const D = A ? durationMs(A) : 1;
@@ -424,6 +431,14 @@ function PlotBody(p: ExpandedPlotProps & { k: SignalKey; narrow: boolean }) {
           </>
         )}
       </div>
+      {fitA && (
+        <div className="cb-x-ticknote" data-testid="fit-note" data-fit-known={fitA.known} data-fit-unknown={fitA.unknown}>
+          {fitA.known > 0
+            ? <span>Порог ±FIT — значение, записанное за каждый час модели ({fitA.min === fitA.max ? formatFit(fitA.min) : `${formatFit(fitA.min, false)}–${formatFit(fitA.max)}`}).</span>
+            : <span>FIT за часы периода не записан — порог не показан.</span>}
+          {fitA.known > 0 && fitA.unknown > 0 && <span>Нет записанного FIT за {fitA.unknown} ч — там порог не показан.</span>}
+        </div>
+      )}
       {versions.length > 0 && (
         <div className="cb-x-ticknote" data-testid="version-note">
           {versions.map((v, i) => <span key={i}>Смена версии ML-модели {v.label} · {mskDate(v.at)} {mskTime(v.at)} МСК</span>)}
@@ -638,3 +653,5 @@ function qualityCell(k: SignalKey, p: SeriesPointDto | null | undefined): string
   const cov = coverageText(k, p);
   return cov ? `${q} · ${cov}` : q;
 }
+
+const formatFit = (v: number | null, unit = true) => (v === null ? '—' : `${v.toFixed(2).replace('.', ',')}${unit ? '\u00a0°C' : ''}`);

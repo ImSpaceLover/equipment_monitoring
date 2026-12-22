@@ -101,7 +101,11 @@ export function hasFreshData(row: SnapshotRow, modelTo: string | null): boolean 
   return now - (last + 60_000) <= 120_000;
 }
 
-export function statusOf(row: SnapshotRow, warningsAvailable: boolean, modelTo: string | null): StatusView {
+/**
+ * Status cell. `disconnected` (no current response from the server) never yields «В норме»: the last known level stays
+ * visible, a quiet unit reads «Нет связи».
+ */
+export function statusOf(row: SnapshotRow, warningsAvailable: boolean, modelTo: string | null, disconnected = false): StatusView {
   const rule = 'Показан наибольший уровень активных предупреждений. Квитированные учитываются отдельно и не снижают уровень.';
   if (!warningsAvailable || row.activeCount === null || row.acknowledgedCount === null) {
     return { kind: 'unknown', text: 'Неизвестно', tone: 'muted', explain: 'Состояние предупреждений неизвестно. ' + rule };
@@ -115,6 +119,9 @@ export function statusOf(row: SnapshotRow, warningsAvailable: boolean, modelTo: 
     };
   }
   if (ack > 0) return { kind: 'acknowledged', text: 'Квитировано', tone: 'ack', explain: rule };
+  if (disconnected) {
+    return { kind: 'nodata', text: 'Нет связи', tone: 'muted', explain: `Нет ответа сервера: показано последнее полученное состояние ${eqLabel(row.equipmentId)}. ` + rule };
+  }
   if (!hasFreshData(row, modelTo)) {
     return { kind: 'nodata', text: 'Нет свежих данных', tone: 'muted', explain: `Нет актуальных данных ${eqLabel(row.equipmentId)}. ` + rule };
   }

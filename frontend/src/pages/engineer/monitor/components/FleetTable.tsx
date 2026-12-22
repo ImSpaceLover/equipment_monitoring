@@ -58,6 +58,10 @@ export interface FleetTableProps {
   selected: string | null;
   modelTo: string | null;
   warningsAvailable: boolean;
+  /** no current server response: statuses must not read «В норме» */
+  disconnected?: boolean;
+  /** skeleton rows on first load: as many as the page will hold */
+  skeletonRows?: number;
   eventHour?: { from: string; to: string } | null;
   loading: boolean;
   empty?: ReactNode;
@@ -122,7 +126,7 @@ export default function FleetTable(p: FleetTableProps) {
           onFocus={() => p.onHoldChange('focus', true)}
           onBlur={(e) => { if (!body.current?.contains(e.relatedTarget as Node)) p.onHoldChange('focus', false); }}
         >
-          {p.loading && !p.rows.length && Array.from({ length: 6 }, (_, i) => (
+          {p.loading && !p.rows.length && Array.from({ length: p.skeletonRows ?? 6 }, (_, i) => (
             <tr key={`sk${i}`} aria-hidden="true">
               <th className="eq-cell"><span className="cb-skeleton" /></th>
               {p.columns.map((k) => <td key={k}><span className="cb-skeleton" /></td>)}
@@ -134,7 +138,7 @@ export default function FleetTable(p: FleetTableProps) {
             <tr><td colSpan={p.columns.length + 3} className="cb-empty">{p.empty}</td></tr>
           )}
           {p.rows.map((r) => {
-            const st = statusOf(r, p.warningsAvailable, p.modelTo);
+            const st = statusOf(r, p.warningsAvailable, p.modelTo, p.disconnected);
             const sel = r.equipmentId === p.selected;
             return (
               <tr key={r.equipmentId} className={sel ? 'sel' : undefined} onClick={() => p.onSelect(r.equipmentId)}

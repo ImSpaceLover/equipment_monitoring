@@ -204,3 +204,34 @@ export function statLabel(k: SignalKey, s?: SeriesDto | null): string {
   if (k === 'ML_RESIDUAL_LEVEL') return STAT.max;
   return STAT[st] ?? 'Значение';
 }
+
+// ---------- limit guides (CMP-02) ----------
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * FIT recorded for this model hour, or null. Only a one-hour point with its own `fit` counts: the current model's
+ * threshold is never painted over older history, aggregated buckets and mixed-version hours have no guide.
+ */
+export function recordedFit(p: SeriesPointDto): number | null {
+  if (typeof p.fit !== 'number' || !Number.isFinite(p.fit) || p.mixedVersions || p.edge) return null;
+  const a = Date.parse(p.ts);
+  const z = p.to ? Date.parse(p.to) : a + HOUR_MS;
+  return z - a === HOUR_MS ? p.fit : null;
+}
+
+/** Summary of the ±FIT guide of a series: hours with and without a recorded FIT and its range. */
+export function fitGuide(points: SeriesPointDto[]): { known: number; unknown: number; min: number | null; max: number | null } {
+  let known = 0;
+  let unknown = 0;
+  let min: number | null = null;
+  let max: number | null = null;
+  for (const x of points) {
+    const f = recordedFit(x);
+    if (f === null) { unknown++; continue; }
+    known++;
+    min = min === null ? f : Math.min(min, f);
+    max = max === null ? f : Math.max(max, f);
+  }
+  return { known, unknown, min, max };
+}

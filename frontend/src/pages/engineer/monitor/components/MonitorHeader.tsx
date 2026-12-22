@@ -8,13 +8,18 @@ import { mskStamp } from '../format';
 import { BUILTIN_VIEWS, BuiltinId, MAX_NAME, MAX_VIEWS, validateName, ViewRef, ViewStore } from '../views';
 import { useLayer } from './layers';
 
-export type ConnectionState = 'live' | 'polling' | 'offline' | 'connecting';
+export type ConnectionState = 'live' | 'polling' | 'offline' | 'connecting' | 'reconciling' | 'degraded';
 const CONN: Record<ConnectionState, { text: string; tip: string }> = {
   live: { text: 'На связи', tip: 'Данные обновляются в реальном времени' },
   polling: { text: 'Обновление по запросу', tip: 'Нет соединения реального времени. Данные обновляются каждые 15 секунд' },
   offline: { text: 'Нет связи', tip: 'Сервер не отвечает. Показаны последние полученные данные с их временем' },
   connecting: { text: 'Подключение…', tip: 'Устанавливается соединение' },
+  reconciling: { text: 'Синхронизация…', tip: 'Связь восстановлена. Таблица, предупреждения и графики обновляются' },
+  degraded: { text: 'Данные не обновляются', tip: 'Соединение реального времени есть, но сервер не отвечает на запросы данных' },
 };
+
+/** Transport states in which the last successful refresh time is shown next to the status. */
+export const TRANSPORT_FAILED: ConnectionState[] = ['offline', 'degraded'];
 
 export interface ViewActions {
   applyBuiltin: (id: BuiltinId) => void;
@@ -110,11 +115,16 @@ export default function MonitorHeader({ connection, lastSuccess, modelTo, viewRe
     <header className="cb-header">
       <h1 className="cb-title">Мониторинг ТСН</h1>
       <div className="cb-header-right">
-        <Tooltip title={`${CONN[connection].tip}${lastSuccess && connection === 'offline' ? `. Последнее обновление ${new Date(lastSuccess).toLocaleTimeString('ru-RU')} (время компьютера)` : ''}`}>
+        <Tooltip title={`${CONN[connection].tip}${lastSuccess && TRANSPORT_FAILED.includes(connection) ? `. Последнее успешное обновление ${new Date(lastSuccess).toLocaleTimeString('ru-RU')} (время компьютера)` : ''}`}>
           <span className={`cb-conn ${connection}`} role="status" data-testid="connection" tabIndex={0}>
             <span className="dot" aria-hidden="true" />{CONN[connection].text}
           </span>
         </Tooltip>
+        {TRANSPORT_FAILED.includes(connection) && (
+          <span className="cb-lastok" data-testid="last-success">
+            {lastSuccess ? <>Обновлено в <span className="mono">{new Date(lastSuccess).toLocaleTimeString('ru-RU')}</span></> : 'Данные ещё не получены'}
+          </span>
+        )}
         <span className="cb-modeltime"><span>Время модели</span><time className="mono" dateTime={modelTo ?? undefined} data-testid="model-time">{mskStamp(modelTo)}</time></span>
         <Dropdown trigger={['click']} open={menuOpen} onOpenChange={setMenuOpen} placement="bottomRight"
           overlayClassName="cb-view-menu"

@@ -125,7 +125,10 @@ def series_points(unit, key, start, end, max_points, requested=None):
             if v is not None and key == "ML_PREDICTED":
                 p.update(predicted=v, measured=round(v + 0.6 * math.sin(x * 7 + idx) + 0.4, 2))
             if v is not None and key == "E":
-                p.update(fit=0.79, E=v)
+                p["E"] = v
+                # FIT recorded per hour (CMP-02): TSN-1 changed it at midnight MSK; TSN-10's v6 hours recorded none
+                if not (eq == ver["equipmentId"] and t < parse(ver["at"])):
+                    p["fit"] = 0.85 if eq == "TSN-1" and t < parse("2026-07-09T21:00:00Z") else 0.79
             if v is not None and key == "ML_EXCEED_HOURS":
                 p.update(exceedCount=v, windowSize=6, windowContinuous=True)
         if key in ("TAP_POS", "FANS_ON"):
@@ -149,6 +152,16 @@ class Backend:
         self.context_calls = []
         self.monitor_mode = False
         self.fail_keys = set()  # (windowId, key) pairs answered with a per-series error
+        # ENG-03 recovery switches
+        self.ws_down = False  # the socket is refused
+        self.http_down = False  # monitor HTTP requests fail at the network level
+        self.warnings_down = False  # the warning service is unavailable: unknown counts
+        self.empty_fleet = False  # the authorized fleet is empty
+        self.expired = False  # every request answers 401 (expired session)
+        self.hold_snapshot = False  # snapshot requests wait until release()
+        self.held = []
+        self.all_sockets = []
+        self.snapshot_calls = 0
 
     def monitor_rows(self, fields):
         rows = []
@@ -161,26 +174,52 @@ class Backend:
                              values={f: u["values"][f] for f in fields}))
         return rows
 
+    def release(self):
+        held, self.held = self.held, []
+        self.hold_snapshot = False
+        for route, url, path in held:
+            self.monitor(route, url, path)
+
+    def drop_sockets(self):
+        for socket in self.all_sockets:
+            try:
+                socket.close()
+            except Exception:  # already closed
+                pass
+        self.all_sockets = []
+
     def monitor(self, route, url, path):
         q = parse_qs(url.query)
+        if self.http_down:
+            return route.abort("connectionrefused")
         if path == "/diagnostics/monitor/snapshot":
+            if self.hold_snapshot:
+                self.held.append((route, url, path))
+                return None
+            self.snapshot_calls += 1
             fields = [f for f in q.get("fields", [""])[0].split(",") if f]
-            rows = self.monitor_rows(fields)
+            rows = [] if self.empty_fleet else self.monitor_rows(fields)
+            if self.warnings_down:
+                for r in rows:
+                    r.update(activeCount=None, acknowledgedCount=None, maxActiveLevel=None)
             return route.fulfill(json=dict(revision="snap-1", serverTime=FIX["serverTime"], modelTo=FIX["modelTo"], total=len(rows),
-                                           warningsAvailable=True, eventHour=FIX["eventHour"], rows=rows))
+                                           warningsAvailable=not self.warnings_down, eventHour=FIX["eventHour"], rows=rows))
         m = re.match(r"^/diagnostics/monitor/([^/]+)/(context|series)$", path)
         unit = next((u for u in FIX["units"] if m and u["equipmentId"] == m.group(1)), None)
         if not unit:
             return route.fulfill(status=404, json=dict(code="unknown_equipment", message="Нет такого ТСН"))
         if m.group(2) == "context":
             self.context_calls.append(unit["equipmentId"])
-            open_ = [w for w in self.mwarnings if w["equipmentId"] == unit["equipmentId"] and w["status"] != "reset"]
+            open_ = [] if self.warnings_down else [
+                w for w in self.mwarnings if w["equipmentId"] == unit["equipmentId"] and w["status"] != "reset"]
             rp = unit["values"]["RATED_POWER_MVA"]
             return route.fulfill(json=dict(
                 equipmentId=unit["equipmentId"], name=unit["name"], location=unit["location"],
                 ratedPower=dict(value=rp["value"], unit="MVA", source=rp["source"], effectiveFrom=rp["effectiveFrom"]),
-                modelTo=FIX["modelTo"], lastSampleTs=unit["lastSampleTs"], extents=self.extents(unit), cadenceSeconds={}, warningsAvailable=True,
-                activeCount=sum(w["status"] == "active" for w in open_), acknowledgedCount=sum(w["status"] == "acknowledged" for w in open_),
+                modelTo=FIX["modelTo"], lastSampleTs=unit["lastSampleTs"], extents=self.extents(unit), cadenceSeconds={},
+                warningsAvailable=not self.warnings_down,
+                activeCount=None if self.warnings_down else sum(w["status"] == "active" for w in open_),
+                acknowledgedCount=None if self.warnings_down else sum(w["status"] == "acknowledged" for w in open_),
                 warnings=open_, evidence={str(w["id"]): FIX["evidence"][str(w["id"])] for w in open_ if str(w["id"]) in FIX["evidence"]},
                 nextCursor=None))
         body = route.request.post_data_json
@@ -241,6 +280,8 @@ class Backend:
         url = urlparse(route.request.url)
         path = url.path.removeprefix("/api")
         data = []
+        if self.expired and path != "/auth/login":
+            return route.fulfill(status=401, json=dict(message="Сеанс истёк"))
         if path.startswith("/diagnostics/monitor/"):
             return self.monitor(route, url, path)
         m = re.match(r"^/diagnostics/warnings/(\d+)/ack$", path)
@@ -285,9 +326,12 @@ class Backend:
         return route.fulfill(json=data)
 
     def ws(self, socket):
+        self.all_sockets.append(socket)
+        down = self.ws_down  # a socket opened while the broker is down never gets CONNECTED (closed by drop_sockets)
+
         def receive(msg):
             text = msg.decode() if isinstance(msg, bytes) else msg
-            if text.startswith("CONNECT"):
+            if text.startswith("CONNECT") and not down:
                 socket.send("CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\0")
             if text.startswith("SUBSCRIBE"):
                 headers = dict(line.split(":", 1) for line in text.splitlines() if ":" in line)
@@ -549,6 +593,117 @@ def check_investigation(page, api):
     retry = api.series_calls[calls][1]["windows"]
     assert len(api.series_calls) == calls + 1 and [(w["id"], w["keys"]) for w in retry] == [("A", ["K"])], retry
     expect(page.get_by_test_id("val-K")).not_to_have_text("—")
+    check_fit_guides(page, api)
+
+
+def check_fit_guides(page, api):
+    """CMP-02 · ±FIT guides come only from the FIT recorded for each hour; hours without one get no guide."""
+    page.get_by_role("button", name="24 ч", exact=True).click()
+    wait_plots(page)
+    open_expanded(page, "E")
+    note = page.get_by_test_id("fit-note")
+    expect(note).to_contain_text("значение, записанное за каждый час модели")
+    expect(note).to_contain_text("Нет записанного FIT за 18 ч")  # TSN-10: v6 hours recorded no FIT
+    assert note.get_attribute("data-fit-known") == "6", note.get_attribute("data-fit-known")
+    page.get_by_role("button", name="Закрыть").click()
+    search = page.get_by_label("Найти ТСН по номеру, наименованию или месту")
+    search.fill("ТСН-1 ")
+    page.get_by_test_id("fleet-row-TSN-1").locator(".eq-btn").click()
+    search.fill("")
+    expect(page.get_by_test_id("trend-title")).to_have_text("Параметры ТСН-1")
+    wait_plots(page)
+    open_expanded(page, "E")
+    expect(note).to_contain_text("0,79–0,85")  # the recorded FIT changed at midnight MSK; no current threshold back-filled
+    page.get_by_role("button", name="Закрыть").click()
+
+
+def check_recovery(page, api):
+    """ENG-03 / TAB-04 · first-load skeleton, socket down, both channels down, reconnect, warnings unknown, empty fleet, expired session."""
+    conn = page.get_by_test_id("connection")
+    table = page.locator(".cb-table")
+    strip = page.get_by_test_id("warning-strip")
+    page.set_viewport_size(dict(width=1440, height=1000))
+    # first load: skeleton rows with the page's dimensions and no fictitious status, then the real rows
+    api.hold_snapshot = True
+    page.reload(wait_until="domcontentloaded")  # the held snapshot request would keep the load event waiting
+    expect(page.get_by_test_id("trend-skeleton")).to_be_visible()
+    expect(table.locator("tbody tr[aria-hidden=true]")).to_have_count(6)
+    expect(table).not_to_contain_text("В норме")
+    skeleton_height = table.bounding_box()["height"]
+    api.release()
+    expect(rows_of(page)).to_have_count(6)
+    wait_plots(page)
+    assert abs(table.bounding_box()["height"] - skeleton_height) < 0.25 * skeleton_height, (skeleton_height, table.bounding_box())
+    expect(conn).to_have_text("На связи")
+    expect(table).to_contain_text("В норме")
+
+    # socket down, HTTP still answers: «Обновление по запросу», polling continues
+    api.ws_down = True
+    api.drop_sockets()
+    expect(conn).to_have_text("Обновление по запросу")
+    polls = api.snapshot_calls
+    expect(page.get_by_test_id("transport-note")).to_have_count(0)
+    page.wait_for_timeout(16000)
+    assert api.snapshot_calls > polls, (polls, api.snapshot_calls)
+    expect(strip).to_contain_text("ТСН-1 · Температура масла")
+
+    # both down: last readings stay with their times, «Нет связи», never «В норме», acknowledgement disabled
+    api.http_down = True
+    expect(conn).to_have_text("Нет связи", timeout=20000)
+    note = page.get_by_test_id("transport-note")
+    expect(note).to_contain_text("Показаны последние полученные данные: время модели 10.07.2026 · 12:00 МСК, обновлено в")
+    expect(page.get_by_test_id("last-success")).to_contain_text("Обновлено в")
+    expect(rows_of(page)).to_have_count(6)
+    expect(page.get_by_test_id("fleet-row-TSN-1")).to_contain_text("71,4")
+    expect(table).not_to_contain_text("В норме")
+    expect(table).to_contain_text("Нет связи")
+    expect(strip).to_contain_text("Состояние предупреждений неизвестно")
+    expect(page.get_by_test_id("stale-warnings")).to_contain_text("Последние известные: 2 активных")
+    expect(page.get_by_test_id("stale-warnings")).to_contain_text("устарело")
+    expect(strip.get_by_role("button", name="Квитировать")).to_have_count(0)
+
+    # reconnect: snapshot, context and live trends are re-read before «На связи»
+    calls = (api.snapshot_calls, len(api.context_calls), len(api.series_calls))
+    api.http_down = False
+    api.ws_down = False
+    api.drop_sockets()  # the pending socket closes; the client reconnects
+    expect(conn).to_have_text("На связи", timeout=20000)
+    expect(page.get_by_test_id("transport-note")).to_have_count(0)
+    assert api.snapshot_calls > calls[0] and len(api.context_calls) > calls[1] and len(api.series_calls) > calls[2], calls
+    expect(table).to_contain_text("В норме")
+    expect(strip.get_by_role("button", name="Квитировать", exact=True)).to_be_enabled()
+
+    # warning service unavailable: unknown counts and statuses, last known warnings stale, no acknowledgement
+    api.warnings_down = True
+    expect(strip).to_contain_text("Состояние предупреждений неизвестно", timeout=20000)
+    expect(page.get_by_test_id("tab-active")).to_contain_text("—", timeout=20000)
+    expect(page.get_by_test_id("stale-warnings")).to_contain_text("устарело")
+    strip.get_by_role("button", name="Показать (2)").click()
+    expect(strip.locator(".cb-strip-list")).to_contain_text("Устарело")
+    expect(strip.get_by_role("button", name="Квитировать")).to_have_count(0)
+    expect(page.get_by_test_id("fleet-row-TSN-1")).to_contain_text("Неизвестно")
+    expect(table).not_to_contain_text("В норме")
+    expect(page.get_by_text("Состояние предупреждений неизвестно").first).to_be_visible()
+    api.warnings_down = False
+
+    # empty authorized fleet
+    api.empty_fleet = True
+    page.reload()
+    expect(table).to_contain_text("Нет доступных ТСН")
+    expect(page.get_by_test_id("tab-all")).to_contain_text("0")
+    expect(page.locator("#trends")).to_have_count(0)
+    expect(page.locator(".cb-cobalt, .cobalt")).not_to_contain_text("В норме")
+    api.empty_fleet = False
+
+    # expired session: the normal login flow, protected data gone with the page
+    page.reload()
+    expect(rows_of(page)).to_have_count(6)
+    api.expired = True
+    page.get_by_role("button", name="24 ч", exact=True).click()
+    page.wait_for_url(re.compile(r"/login\?expired=1"), timeout=20000)
+    expect(page.locator(".cobalt")).to_have_count(0)
+    expect(page.get_by_text("ТСН-1", exact=True)).to_have_count(0)
+    api.expired = False
 
 
 def check_cobalt(page, api):
@@ -770,6 +925,9 @@ def check(browser, role):
     elif role == "engineer-investigation":
         api.monitor_mode = True
         check_investigation(page, api)
+    elif role == "engineer-recovery":
+        api.monitor_mode = True
+        check_recovery(page, api)
     elif role == "engineer-timezone":
         api.monitor_mode = True
         assert page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone") == "America/New_York"
@@ -846,7 +1004,7 @@ def check(browser, role):
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        roles = ["engineer", "engineer-investigation", "engineer-timezone", "engineer-classic", "admin", "operator", "lab", "demo"]
+        roles = ["engineer", "engineer-investigation", "engineer-recovery", "engineer-timezone", "engineer-classic", "admin", "operator", "lab", "demo"]
         for role in [r for r in roles if r in os.getenv("GUI_ROLES", ",".join(roles)).split(",")]:
             check(browser, role)
         browser.close()

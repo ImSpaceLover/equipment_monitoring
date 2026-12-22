@@ -1,3 +1,4 @@
+import type { KnownWarnings } from '../hooks';
 import { ReactNode, useState } from 'react';
 import { Button, Modal } from 'antd';
 import { CheckOutlined } from '@ant-design/icons';
@@ -21,6 +22,9 @@ export interface WarningStripProps {
   /** context request failed or warnings are unavailable */
   unknown: boolean;
   loading: boolean;
+  /** last warnings received while the service was available; shown as stale when the state is unknown */
+  lastKnown?: KnownWarnings | null;
+  onRetry?: () => void;
   historical: boolean;
   ack: AckMachine;
   onAck: (w: MonitorWarning, historical: boolean) => void;
@@ -76,14 +80,33 @@ export default function WarningStrip(p: WarningStripProps) {
 
   let body;
   if (!available) {
+    const known = orderWarnings((p.lastKnown?.warnings ?? []).filter((w) => w.status !== 'reset'));
+    const staleEvidence = (w: MonitorWarning) => evidenceText(w, p.lastKnown?.evidence?.[String(w.id)]);
     body = (
-      <div className="cb-strip unknown" data-testid="warning-strip" role="region" aria-label={`Сейчас: ${code}`}>
+      <div className="cb-strip unknown" data-testid="warning-strip" role="region" aria-label={`Сейчас: ${code}, состояние предупреждений неизвестно`}>
         <span className="cb-strip-icon"><AlertIcon /></span>
         <div>
           <p className="cb-strip-title">{code} · Состояние предупреждений неизвестно</p>
-          <div className="cb-strip-sub">{p.loading ? 'Загрузка предупреждений…' : 'Квитирование недоступно до получения актуальных данных'}</div>
+          <div className="cb-strip-sub">
+            <span>{p.loading && !known.length ? 'Загрузка предупреждений…' : 'Квитирование недоступно до получения актуальных данных'}</span>
+            {p.onRetry && !p.loading && <button type="button" className="link-btn" onClick={p.onRetry}>Повторить</button>}
+          </div>
+          {known.length > 0 && (
+            <div className="cb-strip-links">
+              <span className="stale" data-testid="stale-warnings">
+                Последние известные: {known.filter((w) => w.status === 'active').length} активных
+                {p.lastKnown?.asOf ? ` на ${mskDateTime(p.lastKnown.asOf)}` : ''} · устарело
+              </span>
+              <button type="button" className="link-btn" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}>
+                {expanded ? 'Скрыть' : `Показать (${known.length})`}
+              </button>
+            </div>
+          )}
         </div>
         <div className="cb-strip-actions" />
+        {expanded && known.length > 0 && (
+          <WarningList items={known} evidence={staleEvidence} ackButton={() => null} message={() => null} onOpen={p.onOpenEventPeriod} stale />
+        )}
       </div>
     );
   } else if (!top) {
@@ -156,15 +179,16 @@ export default function WarningStrip(p: WarningStripProps) {
   );
 }
 
-function WarningList({ items, evidence, ackButton, message, onOpen }: {
+function WarningList({ items, evidence, ackButton, message, onOpen, stale = false }: {
   items: MonitorWarning[];
   evidence: (w: MonitorWarning) => ReturnType<typeof evidenceText>;
   ackButton: (w: MonitorWarning, primary: boolean) => ReactNode;
   message: (w: MonitorWarning) => ReactNode;
   onOpen: (w: MonitorWarning) => void;
+  stale?: boolean;
 }) {
   return (
-    <ul className="cb-strip-list" aria-label="Открытые предупреждения">
+    <ul className="cb-strip-list" aria-label={stale ? 'Последние известные предупреждения (устарело)' : 'Открытые предупреждения'}>
       {items.map((w) => {
         const ev = evidence(w);
         return (
@@ -172,9 +196,10 @@ function WarningList({ items, evidence, ackButton, message, onOpen }: {
             <div>
               <div><span className={`cb-level l${w.level}`}>Уровень {w.level}</span> · {ev.title}</div>
               <div className="meta">
+                {stale && <span className="stale">Устарело · </span>}
                 {w.status === 'acknowledged'
                   ? `Квитировано: ${w.ackUser ?? '—'} · ${mskDateTime(w.ackAt)} (реальное время)`
-                  : 'Активно'}
+                  : stale ? 'было активно' : 'Активно'}
                 {' · '}возникло {mskDateTime(w.raisedAt)}{ev.threshold ? ` · ${ev.threshold}` : ''}{ev.coverage ? ` · ${ev.coverage}` : ''}
               </div>
               <button type="button" className="link-btn" onClick={() => onOpen(w)}>Открыть период события</button>

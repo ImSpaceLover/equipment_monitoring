@@ -34,6 +34,25 @@ export function useOnReconnect(fn: () => void) {
   }, []);
 }
 
+/**
+ * ENG-03 reconnect: when the socket comes back, snapshot, selected context and live trends are refreshed together;
+ * `reconciling` stays true until all of them answered, so nothing is marked current from a half-updated screen.
+ */
+export function useReconcile(tasks: () => Promise<unknown>[]) {
+  const [reconciling, setReconciling] = useState(false);
+  const gen = useRef(0);
+  const ref = useRef(tasks);
+  ref.current = tasks;
+  useOnReconnect(() => {
+    const g = ++gen.current;
+    setReconciling(true);
+    void Promise.allSettled(ref.current()).then(() => {
+      if (gen.current === g) setReconciling(false);
+    });
+  });
+  return reconciling;
+}
+
 export class IncompleteSnapshotError extends Error {}
 
 /** A snapshot must hold every authorized unit exactly once; partial ones are discarded. */
@@ -44,7 +63,10 @@ export function checkSnapshot(s: Snapshot | undefined | null): Snapshot {
   return s;
 }
 
-/** Live fleet snapshot: every 15 s, on reconnect and on demand. */
+/**
+ * Live fleet snapshot: every 15 s (also while the socket is down) and on demand. Reconnects are reconciled by the
+ * workspace (`useReconcile`), which refreshes snapshot, context and live trends together before marking data current.
+ */
 export function useSnapshot(fields: readonly ColumnKey[]) {
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -55,17 +77,19 @@ export function useSnapshot(fields: readonly ColumnKey[]) {
   const fieldsRef = useRef(fields);
   fieldsRef.current = fields;
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<boolean> => {
     const r = req.current.start();
     try {
       const s = checkSnapshot(await monitorApi.snapshot(fieldsRef.current, r.signal));
-      if (!r.isCurrent()) return;
+      if (!r.isCurrent()) return false;
       setData(s);
       setError(null);
       setLastSuccess(Date.now());
+      return true;
     } catch (e) {
-      if (isAbortError(e) || !r.isCurrent()) return;
+      if (isAbortError(e) || !r.isCurrent()) return false;
       setError(e);
+      return false;
     } finally {
       if (r.isCurrent()) setLoading(false);
     }
@@ -80,14 +104,20 @@ export function useSnapshot(fields: readonly ColumnKey[]) {
       cur.cancel();
     };
   }, [fieldsKey, refresh]);
-  useOnReconnect(() => void refresh());
 
   return { data, setData, error, loading, lastSuccess, refresh };
 }
 
-/** Context of the selected unit (rated power, extents, open warnings with evidence). */
+/** Last warnings known for a unit while the warning service is unavailable: shown as stale, never acknowledgeable. */
+export interface KnownWarnings { equipmentId: string; warnings: EquipmentContext['warnings']; evidence: EquipmentContext['evidence']; asOf: string | null }
+
+/**
+ * Context of the selected unit (rated power, extents, open warnings with evidence). A failed refresh keeps the last
+ * context (with `error` set); `lastKnown` keeps the last warnings received while warnings were available.
+ */
 export function useEquipmentContext(equipmentId: string | null) {
   const [data, setData] = useState<EquipmentContext | null>(null);
+  const [lastKnown, setLastKnown] = useState<KnownWarnings | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const req = useRef(latest());
@@ -104,6 +134,7 @@ export function useEquipmentContext(equipmentId: string | null) {
       if (!r.isCurrent() || c?.equipmentId !== idRef.current) return null;
       setData(c);
       setError(null);
+      if (c.warningsAvailable) setLastKnown({ equipmentId: c.equipmentId, warnings: c.warnings, evidence: c.evidence, asOf: c.modelTo ?? null });
       return c;
     } catch (e) {
       if (isAbortError(e) || !r.isCurrent()) return null;
@@ -118,6 +149,7 @@ export function useEquipmentContext(equipmentId: string | null) {
     // clear the previous unit's details immediately; never show them under the new title
     setData(null);
     setError(null);
+    setLastKnown(null);
     if (!equipmentId) {
       req.current.cancel();
       return;
@@ -130,9 +162,8 @@ export function useEquipmentContext(equipmentId: string | null) {
       cur.cancel();
     };
   }, [equipmentId, refresh]);
-  useOnReconnect(() => void refresh());
 
-  return { data, setData, error, loading, refresh };
+  return { data, setData, error, loading, refresh, lastKnown: lastKnown?.equipmentId === equipmentId ? lastKnown : null };
 }
 
 const CACHE_LIMIT = 8;

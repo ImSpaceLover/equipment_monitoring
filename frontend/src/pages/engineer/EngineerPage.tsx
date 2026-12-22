@@ -10,7 +10,8 @@ import { eqLabel } from '../../utils/labels';
 import { AnnouncerProvider, useAnnounce } from './monitor/components/Announcer';
 import FleetTable from './monitor/components/FleetTable';
 import FleetToolbar, { sortFieldsOf } from './monitor/components/FleetToolbar';
-import MonitorHeader, { ConnectionState, ViewActions } from './monitor/components/MonitorHeader';
+import MonitorHeader, { TRANSPORT_FAILED, ViewActions } from './monitor/components/MonitorHeader';
+import { connectionState } from './monitor/connection';
 import ParameterDrawer, { Draft, EditorTab } from './monitor/components/ParameterDrawer';
 import ExpandedPlot from './monitor/components/ExpandedPlot';
 import ExplainModal from './ExplainModal';
@@ -18,7 +19,7 @@ import TrendOverview from './monitor/components/TrendOverview';
 import WarningStrip from './monitor/components/WarningStrip';
 import { useOpenLayers } from './monitor/components/layers';
 import { deriveFleet, locateSelection, paginate } from './monitor/fleet';
-import { useEquipmentContext, useSeries, useSnapshot, useStableOrder } from './monitor/hooks';
+import { useEquipmentContext, useReconcile, useSeries, useSnapshot, useStableOrder } from './monitor/hooks';
 import { applyLive, LiveMessage } from './monitor/live';
 import { isSignalKey, SignalKey, SIGNALS } from './monitor/registry';
 import { overviewPlan } from './monitor/series';
@@ -28,6 +29,7 @@ import {
   plotWindow, StatusTab, visiblePlots, zoomDepth,
 } from './monitor/state';
 import { boundsOf, compareRange } from './monitor/time';
+import { mskStamp } from './monitor/format';
 import { useTimeActions } from './monitor/useTimeActions';
 import type { MonitorWarning } from './monitor/types';
 import { useAck } from './monitor/useAck';
@@ -111,6 +113,8 @@ function Workspace({ userId }: { userId: string }) {
   const anyLive = (state.time.mode === 'live' && !pinOf(state, GLOBAL))
     || Object.entries(overrides).some(([, o]) => o!.time.mode === 'live' && !state.pin);
   const series = useSeries(state.selected, plan.windows, { live: anyLive, userId });
+  // reconnect: snapshot, selected context and live trends are refreshed together before the screen is marked current
+  const reconciling = useReconcile(() => [snapshot.refresh(), context.refresh(), anyLive ? series.refetch() : Promise.resolve()]);
 
   // ---------- fleet ----------
   const fleet = useMemo(() => deriveFleet(rows, { tab: state.tab, search: state.search, sort: state.sort, warningsAvailable }),
@@ -276,16 +280,29 @@ function Workspace({ userId }: { userId: string }) {
   const location = locateSelection(rows, state.selected, { ...state, warningsAvailable });
   const offPage = state.selected && location?.present && !slice.codes.includes(state.selected);
   const filtersActive = !!state.search.trim() || state.tab !== 'all';
-  const connection: ConnectionState = snapshot.error && !snap ? 'offline' : snapshot.error ? 'offline'
-    : stomp === 'connected' ? 'live' : snap ? 'polling' : 'connecting';
+  const connection = connectionState({ stompUp: stomp === 'connected', httpFailed: snapshot.error != null, hasData: !!snap, reconciling });
+  const disconnected = TRANSPORT_FAILED.includes(connection);
   const selectedRow = state.selected ? byCode.get(state.selected) : undefined;
-  const contextUnknown = !!context.error || (!!context.data && !context.data.warningsAvailable);
+  // the feed is not current: warnings read as unknown, last known ones are shown as stale, acknowledgement waits
+  const contextUnknown = !!context.error || (!!context.data && !context.data.warningsAvailable) || disconnected;
 
   return (
     <div className="cobalt" data-testid="cobalt">
       <MonitorHeader connection={connection} lastSuccess={snapshot.lastSuccess} modelTo={modelTo} viewRef={state.view}
         viewName={viewName(state.view, views.store)} modified={modified} store={views.store} storageAvailable={views.available}
         actions={viewActions} />
+
+      {(disconnected || (snapshot.error != null && !snap)) && (
+        <div className="cb-transport" role="alert" data-testid="transport-note">
+          <strong>{connection === 'degraded' ? 'Не удалось обновить данные парка.' : 'Нет связи с сервером.'}</strong>
+          <span>
+            {snap
+              ? <>Показаны последние полученные данные: время модели {mskStamp(snap.modelTo)}, обновлено в {snapshot.lastSuccess ? new Date(snapshot.lastSuccess).toLocaleTimeString('ru-RU') : '—'} (время компьютера). Состояние предупреждений неизвестно, квитирование недоступно.</>
+              : 'Данные ещё не получены.'}
+          </span>
+          <button type="button" className="link-btn" onClick={() => void snapshot.refresh()}>Повторить</button>
+        </div>
+      )}
 
       <FleetToolbar tab={state.tab} counts={fleet.counts} search={state.search} optionalColumns={state.layout.columns.length}
         sort={state.sort} sortFields={sortFieldsOf(state.layout.columns)} sortOpen={sortOpen} slice={slice}
@@ -294,12 +311,6 @@ function Workspace({ userId }: { userId: string }) {
         onPage={(page) => dispatch({ type: 'setPage', page })} />
 
       <div className="cb-filterline">
-        {snapshot.error != null && (
-          <span role="alert" style={{ color: '#b6351a' }}>
-            Не удалось обновить данные парка{snapshot.lastSuccess ? ` · последнее обновление ${new Date(snapshot.lastSuccess).toLocaleTimeString('ru-RU')}` : ''}.{' '}
-            <button type="button" className="link-btn" onClick={() => void snapshot.refresh()}>Повторить</button>
-          </span>
-        )}
         {filtersActive && <span data-testid="found">Найдено {fleet.filteredCount} из {fleet.counts.all}</span>}
         {filtersActive && <button type="button" className="link-btn" onClick={() => dispatch({ type: 'clearFilters' })}>Сбросить фильтры</button>}
         {stable.pending && (
@@ -310,7 +321,8 @@ function Workspace({ userId }: { userId: string }) {
       </div>
 
       <FleetTable rows={pageRows} columns={state.layout.columns} sort={state.sort} selected={state.selected} modelTo={modelTo}
-        warningsAvailable={warningsAvailable} eventHour={snap?.eventHour} loading={snapshot.loading && !snap}
+        warningsAvailable={warningsAvailable} disconnected={disconnected} skeletonRows={state.pageSize}
+        eventHour={snap?.eventHour} loading={snapshot.loading && !snap}
         empty={snap && !rows.length ? 'Нет доступных ТСН' : (
           <>Ничего не найдено. <button type="button" className="link-btn" onClick={() => dispatch({ type: 'clearFilters' })}>Сбросить фильтры</button></>
         )}
@@ -340,6 +352,7 @@ function Workspace({ userId }: { userId: string }) {
 
       {state.selected && (
         <WarningStrip equipmentId={state.selected} context={context.data} unknown={contextUnknown || !warningsAvailable} loading={context.loading}
+          lastKnown={context.lastKnown} onRetry={() => void context.refresh()}
           historical={isHistorical(state)} ack={ack.machine} onAck={(w, h) => ack.request(w, h)} onConfirm={ack.confirm} onCancel={ack.cancel}
           onDismiss={ack.dismiss} onOpenEventPeriod={openEventPeriod} />
       )}
@@ -365,7 +378,7 @@ function Workspace({ userId }: { userId: string }) {
 
       {state.selected && (
         <ExpandedPlot k={plot} equipmentId={state.selected} userId={userId} activeCount={selectedRow?.activeCount ?? null}
-          warningsKnown={warningsAvailable && selectedRow?.activeCount != null} context={context.data} modelTo={modelTo} bounds={bounds}
+          warningsKnown={warningsAvailable && !disconnected && selectedRow?.activeCount != null} context={context.data} modelTo={modelTo} bounds={bounds}
           state={state} actions={time} onClose={() => setPlot(null)}
           onSolo={(k) => { dispatch({ type: 'soloPlot', key: k }); setPlot(null); announce(`Показан только «${SIGNALS[k].label}»`); }}
           onRestoreSet={() => dispatch({ type: 'restoreSet' })}
@@ -373,7 +386,11 @@ function Workspace({ userId }: { userId: string }) {
           onReturnLive={() => dispatch({ type: 'returnLive' })} />
       )}
       <ExplainModal code={explain?.code ?? null} ts={explain?.ts} onClose={() => setExplain(null)} />
-      {!state.selected && snap && !rows.length && <div className="cb-offpage">Нет доступных ТСН</div>}
+      {!snap && snapshot.loading && (
+        <section className="cb-trends cb-trend-skel" aria-busy="true" aria-label="Загрузка графиков" data-testid="trend-skeleton">
+          {Array.from({ length: 6 }, (_, i) => <span key={i} className="cb-skeleton" style={{ width: `${92 - (i % 3) * 9}%` }} />)}
+        </section>
+      )}
     </div>
   );
 }
