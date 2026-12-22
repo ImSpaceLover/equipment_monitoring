@@ -33,6 +33,8 @@ public final class AccessRules {
             new Rule("/api/collector", Set.of(Roles.OPERATOR, Roles.ENGINEER)),
             new Rule("/api/processing", Set.of(Roles.OPERATOR, Roles.ENGINEER)),
             new Rule("/api/tests", Set.of(Roles.LAB, Roles.ENGINEER)),
+            // engineer monitor read model (Cobalt ENG-03): before the broad diagnostics rule
+            new Rule("/api/diagnostics/monitor", Set.of(Roles.ENGINEER, Roles.ADMIN)),
             new Rule("/api/diagnostics", ANY),
             new Rule("/ws", ANY),
             new Rule("/api/ml", Set.of(Roles.ENGINEER)),

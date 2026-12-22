@@ -164,6 +164,12 @@ export interface RequestOptions {
   silent?: boolean;
   /** response type */
   as?: 'json' | 'blob' | 'text';
+  /** cancels the request; an aborted request rejects with an AbortError (never with an ApiError) */
+  signal?: AbortSignal;
+}
+
+export function isAbortError(e: unknown): boolean {
+  return !!e && typeof e === 'object' && (e as { name?: string }).name === 'AbortError';
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -205,12 +211,13 @@ export async function request<T = unknown>(path: string, opts: RequestOptions = 
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(opts.body);
     }
-    return fetch(buildUrl(path, opts.query), { method: opts.method ?? 'GET', headers, body });
+    return fetch(buildUrl(path, opts.query), { method: opts.method ?? 'GET', headers, body, signal: opts.signal });
   };
   let res: Response;
   try {
     res = await doFetch();
   } catch (e) {
+    if (isAbortError(e)) throw e;
     if (!opts.silent) message.error(`Сервер недоступен: ${(e as Error).message}`);
     throw new ApiError(0, (e as Error).message);
   }

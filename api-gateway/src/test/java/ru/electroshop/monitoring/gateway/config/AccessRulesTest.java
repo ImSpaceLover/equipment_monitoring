@@ -64,6 +64,22 @@ class AccessRulesTest {
             "/api/emulator/scenarios, LAB, FORBIDDEN",
             "/api/emulator/scenarios, ADMIN, ALLOWED",
             "/api/testsX, OPERATOR, ALLOWED",
+            "/api/diagnostics/monitor/snapshot, ENGINEER, ALLOWED",
+            "/api/diagnostics/monitor/snapshot, ADMIN, ALLOWED",
+            "/api/diagnostics/monitor/TSN-1/context, ENGINEER, ALLOWED",
+            "/api/diagnostics/monitor/TSN-1/series, ADMIN, ALLOWED",
+            "/api/diagnostics/monitor, ENGINEER, ALLOWED",
+            "/api/diagnostics/monitor/, ENGINEER, ALLOWED",
+            "/api/diagnostics/monitor/snapshot, OPERATOR, FORBIDDEN",
+            "/api/diagnostics/monitor/snapshot, LAB, FORBIDDEN",
+            "/api/diagnostics/monitor/snapshot, DEMO, FORBIDDEN",
+            "/api/diagnostics/monitor/TSN-1/series, OPERATOR, FORBIDDEN",
+            "/api/diagnostics/monitor/TSN-1/context, LAB, FORBIDDEN",
+            "/api/diagnostics/monitor/TSN-1/context, DEMO, FORBIDDEN",
+            "/api/diagnostics/monitor/, OPERATOR, FORBIDDEN",
+            "/api/diagnostics/monitorX, OPERATOR, ALLOWED",
+            "/api/diagnostics/warnings/1/ack, OPERATOR, ALLOWED",
+            "/api/diagnostics/warnings, LAB, ALLOWED",
             "/api/auth/users/, ENGINEER, FORBIDDEN"
     })
     void matrix(String path, String role, AccessRules.Access expected) {

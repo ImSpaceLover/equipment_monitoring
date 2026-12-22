@@ -17,6 +17,7 @@ scenarios, user `demo`); `ADMIN` is allowed everywhere.
 | `/api/collector/**` | collector-service | OPERATOR, ENGINEER |
 | `/api/processing/**` | processing-service | OPERATOR, ENGINEER |
 | `/api/tests/**` | test-service | LAB, ENGINEER |
+| `/api/diagnostics/monitor/**` | diagnostics-service | ENGINEER (engineer monitor; checked before the next row) |
 | `/api/diagnostics/**`, `/ws` | diagnostics-service | any (incl. DEMO) |
 | `/api/ml/**` (prefix `/api` removed) | ml-twin | ENGINEER |
 | `/api/reports/**`, `/api/work-orders/**` | report-service | ENGINEER |
@@ -31,7 +32,7 @@ Role matrix (gateway; ADMIN everywhere):
 | --- | --- | --- | --- | --- | --- | --- |
 | LAB | yes | - | yes | read | - | - |
 | OPERATOR | yes | yes | - | read, acknowledge | - | - |
-| ENGINEER | yes | yes | read | read, acknowledge, rules | yes | - |
+| ENGINEER | yes | yes | read | read, acknowledge, rules, monitor | yes | - |
 | DEMO | yes | - | - | read | - | yes |
 
 ## api-gateway
@@ -91,6 +92,91 @@ Role matrix (gateway; ADMIN everywhere):
 | `GET /api/diagnostics/rules`, `PUT /api/diagnostics/rules/{id}` `{threshold, holdHours, resetHours}` | read: any; write: ENGINEER | warning setpoints |
 | `GET /api/diagnostics/methods`, `GET /api/diagnostics/regulations` | any | reference data |
 
+### Engineer monitor read model (`/api/diagnostics/monitor`, ENGINEER and ADMIN)
+
+Read-only API of the engineer monitor (Cobalt). The gateway and the service both allow only ENGINEER and ADMIN
+(OPERATOR, LAB, DEMO -> 403, no token -> 401); the original `/api/diagnostics/**` endpoints above are unchanged.
+Every request is one read-only REPEATABLE READ transaction with set-based SQL (no query per row or per chart).
+All timestamps are UTC ISO-8601 in **model time**; every interval is half-open `[from, to)`.
+
+`modelTo` (the watermark) = latest sampled minute of any non-EVENT channel of the accessible TSN + 1 minute;
+`null` when no measurement exists. Minute data is stale when `modelTo - (minute + 60 s) > 120 s`; an ML hour
+`[H, H+1h)` is stale when `modelTo - (H + 2 h) > 15 min`.
+
+| Method and path | Description |
+| --- | --- |
+| `GET /monitor/snapshot?fields=K1,K2` | `{revision, serverTime, modelTo, total, warningsAvailable, eventHour{from,to}, rows:[{equipmentId, name, location, activeCount, acknowledgedCount, maxActiveLevel, lastSampleTs, values:{KEY: cell}}]}`. Every accessible TSN (no paging), natural order of the code. `fields` = keys of the table below (empty = fixed columns only); an unknown key -> 400 `unknown_key`. Counts are aggregated over all open warnings (independent of any list limit); when they cannot be read `warningsAvailable=false` and the counts are `null` (never 0). `maxActiveLevel` is 0 when there is no active warning. |
+| `GET /monitor/{eq}/context?limit=100&cursor=` | `{equipmentId, name, location, ratedPower{value, unit, source, effectiveFrom}, modelTo, lastSampleTs, extents:{KEY:{from,to}\|null}, cadenceSeconds:{KEY:60\|3600}, warningsAvailable, activeCount, acknowledgedCount, warnings:[warning], evidence:{warningId: ml evidence}, nextCursor}`. Open warnings (active + acknowledged) ordered level desc, `raisedAt` desc, id; `limit` 1..500 (default 100), opaque keyset `cursor` from `nextCursor` (`null` = last page). `evidence` = the ML result linked to ML warnings: `{hour, modelVersion, measured, predicted, E, fit, level, exceedCount, windowSize, windowContinuous}`. Extents are exclusive (`to` = last minute + 60 s, last ML hour + 3600 s). Unknown TSN -> 404 `unknown_equipment`. |
+| `POST /monitor/{eq}/series` | Body `{windows:[{id, compareTo?, keys:[...], from, to, stepSeconds?, maxPoints?}]}` -> `{equipmentId, series:[{windowId, key, unit, source, stat, stepSeconds, from, to, points:[point], reason}], errors:[{windowId, key, code, retryable}]}`. |
+
+Cell (`values.KEY` of the snapshot): `{value, ts, to?, source, sourceKey?, quality, stale, reason?, effectiveFrom?,
+modelVersion?, provenance?, derived?, windowSize?, windowContinuous?}`; `value` is always present (`null` =
+unknown). `quality` is `valid | partial | restored | invalid | missing | unavailable`; `reason` is one of
+`no_measurement, invalid_measurement, stale, not_computed, no_rated_current, no_event_coverage, ml_not_published,
+ml_mixed_versions, no_data`. Rules:
+
+- `TOP_OIL`: measured minute mean; when the latest oil minute is not valid (or the thermal estimate is newer) the
+  thermal estimate is shown with `source:"thermal", sourceKey:"THETA_O_CALC", reason:"no_measurement"`.
+  A latest minute with only restored samples gives the restored mean with `quality:"restored"`.
+- `FANS_ON` is a boolean. `K = I_HV / RATED_CURRENT_HV` with the rated current effective at that minute
+  (missing or <= 0 -> `null`, `no_rated_current`).
+- `EVENT_COUNT` covers `eventHour` (= the last completed model hour before `modelTo`): distinct events, but only
+  when the event feed demonstrably worked (collector heartbeat: minutes with at least one sample on the unit's
+  EVENT-channel connection). No coverage -> `null`, `missing`, `no_event_coverage`; partial -> the count with
+  `partial`.
+- ML keys refer to the latest model hour (`ts` .. `to`); `modelVersion` from `ml_evidence`. Hours published
+  before `ml_evidence` existed are `provenance:"legacy"`: `E` is derived from the measured hour mean
+  (`derived:true`), `ML_EXCEED_HOURS` is `null` (`no_data`, never inferred from the level). No ML -> `missing`,
+  `ml_not_published`; several model versions for one hour that cannot be told apart -> `unavailable`,
+  `ml_mixed_versions`.
+- `RATED_POWER_MVA` (column only, no series): passport value effective at `modelTo`, with `source` and
+  `effectiveFrom`; never stale.
+
+Keys (`unit`, `stat`; `unit`/`stat` are also returned in every series): `TOP_OIL`, `AMBIENT` (degC, mean,
+asutp), `THETA_H`, `THETA_O_CALC` (degC, mean, thermal), `ML_PREDICTED`, `E` (degC, mean, ml), `I_HV` (A, mean),
+`U_LV` (kV, mean), `K` (ratio, mean, derived), `TAP_POS` (position, last), `FANS_ON` (bool, last; 0/1 in series),
+`EVENT_COUNT` (events, count), `ML_RESIDUAL_LEVEL` (level, max), `ML_EXCEED_HOURS` (h, last), `V` (ratio, mean),
+`L` (min, last), `REMAINING_LIFE` (h, last), `REMAINING_LIFE_PCT` (pct, last), `RATED_POWER_MVA` (MVA, snapshot
+only). Minute keys have a 60 s cadence, ML keys 3600 s.
+
+Series rules:
+
+- Steps: 60, 300, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400 s. Without `stepSeconds` the smallest step
+  with `ceil(duration / step) <= maxPoints` (default 240, max 1200). ML keys use whole UTC hours: step >= 3600,
+  buckets aligned to the hour of `from`; a bucket reaching outside the window is `edge:true` with `value:null`.
+  A window with `compareTo` (an earlier window of the same request with the same duration) gets the referenced
+  window's step per key.
+- Minute buckets start at `from` (`time_bucket` with origin `from`); every bucket is returned (gaps as
+  `value:null`). Point: `{ts, to, value, min?, max?, quality, valid, expected, invalid, restored,
+  restoredValue?, changeCount?, reason?}`; counts are minutes, statistics are over minute means of valid samples.
+  Only restored data -> `value:null`, `quality:"restored"`, `restoredValue`. Step keys carry `changeCount`.
+- ML points add `modelVersion, provenance?, derived?`; a 1-hour point also `fit, measured, predicted, E, level,
+  exceedCount, windowSize, windowContinuous`. A coarser bucket spanning two model versions has `value:null`,
+  `mixedVersions:true`, `modelVersion:"mixed"`.
+- A series without any data has `points:[]` and `reason:"no_coverage"` (`"no_event_coverage"` for EVENT_COUNT).
+  A source that fails to read is reported in `errors` (`code:"unavailable", retryable:true`) and the other
+  series are still returned.
+- Limits: <= 36 windows and <= 36 (window, key) pairs (else 422 `too_many_series`), <= 10 000 buckets in total
+  (422 `too_many_points`), window 1 minute .. 31 days, minute aligned, `to <= modelTo`.
+
+Errors: `{code, message, field, correlationId}` (`correlationId` = `X-Correlation-Id` / `X-Request-Id` request
+header if it is a plain token, else generated; echoed in the `X-Correlation-Id` response header).
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 400 | `malformed_request` | body is not JSON of the expected shape, `windows` or a timestamp missing / unparsable |
+| 400 | `invalid_request` | empty `windows`, missing / duplicate / too long `id`, empty or duplicate `keys`, `limit` outside 1..500 |
+| 400 | `unknown_key` | key not in the table above (`field` = `fields` or `windows[i].keys`) |
+| 400 | `invalid_cursor` | `cursor` is not a value returned by `nextCursor` |
+| 403 | `forbidden` | role other than ENGINEER / ADMIN |
+| 404 | `unknown_equipment` | TSN is not accessible |
+| 422 | `invalid_window` | not minute aligned, `from >= to`, duration outside 1 min..31 days, `to` after `modelTo` (or no data at all), bad `compareTo` |
+| 422 | `invalid_resolution` | `stepSeconds` not supported, `maxPoints` outside 1..1200 |
+| 422 | `too_many_points` | explicit step gives more than `maxPoints`, no step fits, or > 10 000 buckets |
+| 422 | `too_many_series` | > 36 windows or > 36 (window, key) pairs |
+| 503 | `data_unavailable` | database not reachable (retry) |
+| 500 | `internal_error` | unexpected error |
+
 WebSocket: STOMP over WebSocket `ws://localhost:8080/ws?token=<JWT>` (no SockJS).
 
 | Topic | Payload |
@@ -146,3 +232,10 @@ WebSocket: STOMP over WebSocket `ws://localhost:8080/ws?token=<JWT>` (no SockJS)
 ## Kafka topics
 
 See `docs/DESIGN.md` §7 and spec section 8. Messages are JSON, key = equipment code.
+
+`ml.residual` `{ts, equipmentId, modelVersion, predicted, measured, E, fit, level, exceedCount?, windowSize?,
+windowContinuous?}`: `ts` = start of the model hour. The last three fields are optional (older producers omit
+them; consumers ignore unknown fields): `exceedCount` = observations of the level window with `|E| > fit` (the
+count behind `level`), `windowSize` = observations in the window (<= 6), `windowContinuous` = the window is six
+consecutive model hours. diagnostics-service stores each result in `ml_evidence` (key unit, hour, model
+version; a replay changes nothing) together with `calc_value` in one transaction.

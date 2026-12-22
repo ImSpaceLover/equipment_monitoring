@@ -60,6 +60,27 @@ public class WarningQueryRepository {
         return jdbc.query(sql.toString(), WarningQueryRepository::map, args.toArray());
     }
 
+    /**
+     * Open warnings (active + acknowledged) of one unit ordered by level desc, raised_at desc, id; keyset page
+     * after the given (level, raisedAt, id) position (all null = first page).
+     */
+    public List<WarningDto> findOpen(int equipmentId, Integer afterLevel, Instant afterRaisedAt, Long afterId,
+                                     int limit) {
+        StringBuilder sql = new StringBuilder(SELECT)
+                .append(" WHERE w.equipment_id = ? AND w.status IN ('active', 'acknowledged')");
+        List<Object> args = new ArrayList<>();
+        args.add(equipmentId);
+        if (afterLevel != null && afterRaisedAt != null && afterId != null) {
+            Timestamp r = Timestamp.from(afterRaisedAt);
+            sql.append(" AND (w.level < ? OR (w.level = ? AND w.raised_at < ?)"
+                    + " OR (w.level = ? AND w.raised_at = ? AND w.id > ?))");
+            args.addAll(List.of(afterLevel, afterLevel, r, afterLevel, r, afterId));
+        }
+        sql.append(" ORDER BY w.level DESC, w.raised_at DESC, w.id ASC LIMIT ?");
+        args.add(limit);
+        return jdbc.query(sql.toString(), WarningQueryRepository::map, args.toArray());
+    }
+
     public Optional<WarningDto> findById(long id) {
         return jdbc.query(SELECT + " WHERE w.id = ?", WarningQueryRepository::map, id).stream().findFirst();
     }

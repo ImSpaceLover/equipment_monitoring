@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import ru.electroshop.monitoring.common.messages.MlResidual;
 import ru.electroshop.monitoring.common.messages.TelemetryValid;
 import ru.electroshop.monitoring.common.messages.ThermalCalc;
@@ -16,6 +17,7 @@ import ru.electroshop.monitoring.diagnostics.domain.ThermalCalculator;
 import ru.electroshop.monitoring.diagnostics.repository.CalcValueRepository;
 import ru.electroshop.monitoring.diagnostics.repository.CalcValueRepository.CalcRow;
 import ru.electroshop.monitoring.diagnostics.repository.KafkaPublisher;
+import ru.electroshop.monitoring.diagnostics.repository.MlEvidenceRepository;
 import ru.electroshop.monitoring.diagnostics.repository.ReferenceRepository.EquipmentRow;
 
 import java.time.Instant;
@@ -24,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * A31: IEC 60076-7 thermal calculation each model minute for each TSN (docs/DESIGN.md section 7), storage in
@@ -50,11 +53,16 @@ public class ThermalService {
     private final KafkaPublisher kafka;
     private final WebSocketPublisher ws;
     private final WarningService warnings;
+    private final MlEvidenceRepository evidence;
+    private final TransactionTemplate tx;
     private final int bufferMinutes;
     private final long idleFlushMillis;
+    /** ML results whose calc_value + ml_evidence write failed (history incomplete; warnings still evaluated). */
+    private final AtomicLong mlStoreFailures = new AtomicLong();
 
     public ThermalService(ReferenceDataService refs, CalcValueRepository calcValues, KafkaPublisher kafka,
-                          WebSocketPublisher ws, WarningService warnings,
+                          WebSocketPublisher ws, WarningService warnings, MlEvidenceRepository evidence,
+                          TransactionTemplate tx,
                           @Value("${diagnostics.explain-buffer-minutes:2880}") int bufferMinutes,
                           @Value("${diagnostics.idle-flush-ms:5000}") long idleFlushMillis) {
         this.refs = refs;
@@ -62,6 +70,8 @@ public class ThermalService {
         this.kafka = kafka;
         this.ws = ws;
         this.warnings = warnings;
+        this.evidence = evidence;
+        this.tx = tx;
         this.bufferMinutes = bufferMinutes;
         this.idleFlushMillis = idleFlushMillis;
     }
@@ -203,6 +213,12 @@ public class ThermalService {
 
     // ------------------------------------------------------------------ ml.residual
 
+    /**
+     * Stores ML_PREDICTED / ML_RESIDUAL_LEVEL (calc_value) and the hourly evidence (ml_evidence) in one transaction
+     * (both ON CONFLICT DO NOTHING: a Kafka replay adds no row), then evaluates the ML warning rules. A storage
+     * failure is logged and counted but never blocks the warning evaluation; the warning is then not linked to
+     * evidence (its history is incomplete rather than wrong).
+     */
     public void onMlResidual(MlResidual r) {
         if (r.equipmentId() == null) {
             return;
@@ -214,6 +230,7 @@ public class ThermalService {
             return;
         }
         EquipmentRow eq = oeq.get();
+        boolean evidenceKnown = false;
         try {
             int method = refs.mlMethodId();
             List<CalcRow> rows = new ArrayList<>(2);
@@ -225,14 +242,35 @@ public class ThermalService {
                 refs.equipmentParameterId(eq.code(), ParameterCodes.ML_RESIDUAL_LEVEL)
                         .ifPresent(ep -> rows.add(new CalcRow(ep, method, r.ts(), r.level())));
             }
-            calcValues.insertBatch(rows);
+            Boolean stored = tx.execute(status -> {
+                calcValues.insertBatch(rows);
+                if (r.modelVersion() == null || r.modelVersion().isBlank()) {
+                    return false;
+                }
+                evidence.insert(eq.id(), r); // false on replay: the row of the same hour and version exists
+                return true;
+            });
+            evidenceKnown = Boolean.TRUE.equals(stored);
         } catch (Exception e) {
-            log.error("ML residual of {} at {} not stored: {}", eq.code(), r.ts(), e.getMessage());
+            long n = mlStoreFailures.incrementAndGet();
+            log.error("ML residual of {} at {} not stored (calc_value + ml_evidence rolled back, {} failure(s) so "
+                    + "far; ML history incomplete): {}", eq.code(), r.ts(), n, e.getMessage());
         }
         if (r.level() != null) {
-            Integer modelId = refs.activeMlModel(eq.id()).map(m -> m.id()).orElse(null);
-            warnings.evaluate(eq, ParameterCodes.ML_RESIDUAL_LEVEL, r.level().doubleValue(), r.ts(), modelId);
+            Integer modelId = null;
+            try {
+                modelId = refs.activeMlModel(eq.id()).map(m -> m.id()).orElse(null);
+            } catch (Exception e) {
+                log.warn("Active ML model of {} not read: {}", eq.code(), e.getMessage());
+            }
+            WarningService.Evidence ev = evidenceKnown ? new WarningService.Evidence(r.ts(), r.modelVersion()) : null;
+            warnings.evaluate(eq, ParameterCodes.ML_RESIDUAL_LEVEL, r.level().doubleValue(), r.ts(), modelId, ev);
         }
+    }
+
+    /** Number of ML results whose storage failed since start (flag of incomplete ML history). */
+    public long mlStoreFailures() {
+        return mlStoreFailures.get();
     }
 
     // ------------------------------------------------------------------ queries

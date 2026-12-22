@@ -1,0 +1,1990 @@
+{
+ "modelTo": "2026-07-10T09:00:00Z",
+ "serverTime": "2026-07-10T09:00:02Z",
+ "eventHour": {
+  "from": "2026-07-10T08:00:00Z",
+  "to": "2026-07-10T09:00:00Z"
+ },
+ "units": [
+  {
+   "equipmentId": "TSN-1",
+   "name": "10BBT01",
+   "location": "Энергоблок 1",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 71.44,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 96.7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 27.1,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 69.7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 69.98,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 1.42,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1524,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.48,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.79,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 9,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": true,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 3,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 4,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.86,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 4320000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 108000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 60,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-2",
+   "name": "10BBT02",
+   "location": "Энергоблок 1",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 71.41,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 99.9,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 27.0,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 70.9,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 71.02,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 0.39,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1490,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.51,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.77,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 8,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": true,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 1,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 1.12,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 4012000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 112000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 62,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-3",
+   "name": "10BBT03",
+   "location": "Энергоблок 2",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 68.2,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 91.3,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 26.4,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 67.5,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 66.91,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 1.29,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1402,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.47,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.73,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 9,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": true,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 2,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 4,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.61,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3105000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 126000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 72,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-4",
+   "name": "10BBT04",
+   "location": "Энергоблок 2",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 65.1,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 87.2,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 26.0,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 64.8,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 64.95,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 0.15,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1210,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.5,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.71,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": false,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.38,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3402000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 120000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 70,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 63,
+     "source": "protocol",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2026-07-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-5",
+   "name": "10BBT05",
+   "location": "Энергоблок 3",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 66.3,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 90.1,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 26.2,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 66.0,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 65.71,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 0.59,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1350,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.49,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 8,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": true,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 2,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 1,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 1,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.52,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3211000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 121000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 69,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-6",
+   "name": "10BBT06",
+   "location": "Энергоблок 3",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 63.7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "sourceKey": "THETA_O_CALC",
+     "quality": "valid",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "THETA_H": {
+     "value": 86.4,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 25.8,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 63.7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 63.55,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": null,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "missing",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7",
+     "reason": "ml_not_published"
+    },
+    "I_HV": {
+     "value": 1188,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.46,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.62,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 6,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": false,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.33,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3550000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 118000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 66,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-7",
+   "name": "10BBT07",
+   "location": "Энергоблок 4",
+   "lastSampleTs": "2026-07-10T08:40:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": null,
+     "ts": null,
+     "source": "asutp",
+     "quality": "missing",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "THETA_H": {
+     "value": null,
+     "ts": null,
+     "source": "thermal",
+     "quality": "missing",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "AMBIENT": {
+     "value": 25.1,
+     "ts": "2026-07-10T08:40:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": true
+    },
+    "THETA_O_CALC": {
+     "value": 61.0,
+     "ts": "2026-07-10T08:40:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": true
+    },
+    "ML_PREDICTED": {
+     "value": null,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "missing",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7",
+     "reason": "ml_not_published"
+    },
+    "E": {
+     "value": null,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "missing",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7",
+     "reason": "ml_not_published"
+    },
+    "I_HV": {
+     "value": null,
+     "ts": null,
+     "source": "asutp",
+     "quality": "missing",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "U_LV": {
+     "value": null,
+     "ts": null,
+     "source": "asutp",
+     "quality": "missing",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "K": {
+     "value": null,
+     "ts": null,
+     "source": "derived",
+     "quality": "missing",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "TAP_POS": {
+     "value": null,
+     "ts": null,
+     "source": "asutp",
+     "quality": "missing",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "FANS_ON": {
+     "value": null,
+     "ts": null,
+     "source": "asutp",
+     "quality": "missing",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "EVENT_COUNT": {
+     "value": null,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "missing",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "reason": "no_event_coverage"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": null,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "missing",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7",
+     "reason": "ml_not_published"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": null,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "missing",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7",
+     "reason": "ml_not_published"
+    },
+    "V": {
+     "value": null,
+     "ts": null,
+     "source": "thermal",
+     "quality": "missing",
+     "stale": false,
+     "reason": "no_measurement"
+    },
+    "L": {
+     "value": 3600000,
+     "ts": "2026-07-10T08:40:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": true
+    },
+    "REMAINING_LIFE": {
+     "value": 117000,
+     "ts": "2026-07-10T08:40:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": true
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 65,
+     "ts": "2026-07-10T08:40:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": true
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-8",
+   "name": "10BBT08",
+   "location": "Энергоблок 4",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 65.1,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 89.0,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 26.3,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 64.6,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 64.88,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 0.22,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1301,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.52,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.69,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 8,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": true,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.47,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3302000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 123000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 71,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-9",
+   "name": "10BBT09",
+   "location": "Энергоблок 5",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 70.7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 95.3,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 27.0,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 70.1,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 70.05,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 0.65,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1475,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.45,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.76,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 9,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": true,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 1,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 1,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 2,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.79,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3902000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 115000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 62,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-10",
+   "name": "10BBT10",
+   "location": "Энергоблок 5",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 67.6,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 88.0,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 26.6,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 67.2,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 67.38,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 0.22,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1320,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.5,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 8,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": true,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.44,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3350000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 119000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 68,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-11",
+   "name": "10BBT11",
+   "location": "Энергоблок 6",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 62.5,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_H": {
+     "value": 100.0,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "AMBIENT": {
+     "value": 25.5,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 62.1,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 62.37,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 0.13,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1250,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.53,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.66,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": false,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 1.35,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3150000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 124000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 72,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "equipmentId": "TSN-12",
+   "name": "10BBT12",
+   "location": "Энергоблок 6",
+   "lastSampleTs": "2026-07-10T08:59:00Z",
+   "values": {
+    "TOP_OIL": {
+     "value": 120.0,
+     "ts": "2026-07-10T08:50:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": true
+    },
+    "THETA_H": {
+     "value": 120.0,
+     "ts": "2026-07-10T08:50:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": true
+    },
+    "AMBIENT": {
+     "value": 25.9,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "THETA_O_CALC": {
+     "value": 66.0,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "ML_PREDICTED": {
+     "value": 65.8,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "E": {
+     "value": 0.21,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "I_HV": {
+     "value": 1280,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "U_LV": {
+     "value": 10.5,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "K": {
+     "value": 0.68,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "derived",
+     "quality": "valid",
+     "stale": false
+    },
+    "TAP_POS": {
+     "value": 7,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "FANS_ON": {
+     "value": true,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false
+    },
+    "EVENT_COUNT": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "asutp",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z"
+    },
+    "ML_RESIDUAL_LEVEL": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "ML_EXCEED_HOURS": {
+     "value": 0,
+     "ts": "2026-07-10T08:00:00Z",
+     "source": "ml",
+     "quality": "valid",
+     "stale": false,
+     "to": "2026-07-10T09:00:00Z",
+     "modelVersion": "v7"
+    },
+    "V": {
+     "value": 0.41,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "L": {
+     "value": 3420000,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE": {
+     "value": 120500,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "REMAINING_LIFE_PCT": {
+     "value": 70,
+     "ts": "2026-07-10T08:59:00Z",
+     "source": "thermal",
+     "quality": "valid",
+     "stale": false
+    },
+    "RATED_POWER_MVA": {
+     "value": 80,
+     "source": "passport",
+     "quality": "valid",
+     "stale": false,
+     "effectiveFrom": "2025-01-01T00:00:00Z"
+    }
+   }
+  }
+ ],
+ "warnings": [
+  {
+   "source": "ml",
+   "ruleCode": "ML_RESIDUAL_LEVEL",
+   "status": "active",
+   "holdUntil": "2026-07-10T21:00:00Z",
+   "parameterName": null,
+   "ackUser": null,
+   "ackAt": null,
+   "resetAt": null,
+   "mlModelVersion": "v7",
+   "id": 17,
+   "equipmentId": "TSN-1",
+   "level": 3,
+   "value": 3,
+   "setpoint": 3,
+   "raisedAt": "2026-07-10T08:00:00Z",
+   "evidenceHour": "2026-07-10T08:00:00Z",
+   "evidenceModelVersion": "v7"
+  },
+  {
+   "source": "rule",
+   "ruleCode": "THETA_H",
+   "status": "active",
+   "holdUntil": "2026-07-10T21:00:00Z",
+   "parameterName": "Температура наиболее нагретой точки",
+   "ackUser": null,
+   "ackAt": null,
+   "resetAt": null,
+   "mlModelVersion": null,
+   "id": 18,
+   "equipmentId": "TSN-1",
+   "level": 1,
+   "value": 96.2,
+   "setpoint": 95.0,
+   "raisedAt": "2026-07-10T07:30:00Z"
+  },
+  {
+   "source": "ml",
+   "ruleCode": "ML_RESIDUAL_LEVEL",
+   "status": "active",
+   "holdUntil": "2026-07-10T21:00:00Z",
+   "parameterName": null,
+   "ackUser": null,
+   "ackAt": null,
+   "resetAt": null,
+   "mlModelVersion": "v7",
+   "id": 21,
+   "equipmentId": "TSN-3",
+   "level": 2,
+   "value": 2,
+   "setpoint": 2,
+   "raisedAt": "2026-07-10T07:00:00Z",
+   "evidenceHour": "2026-07-10T07:00:00Z",
+   "evidenceModelVersion": "v7"
+  },
+  {
+   "source": "ml",
+   "ruleCode": "ML_RESIDUAL_LEVEL",
+   "status": "acknowledged",
+   "holdUntil": "2026-07-10T21:00:00Z",
+   "parameterName": null,
+   "ackUser": "petrov",
+   "ackAt": "2026-07-10T06:12:00Z",
+   "resetAt": null,
+   "mlModelVersion": "v7",
+   "id": 22,
+   "equipmentId": "TSN-5",
+   "level": 1,
+   "value": 1,
+   "setpoint": 1,
+   "raisedAt": "2026-07-10T05:00:00Z",
+   "evidenceHour": "2026-07-10T05:00:00Z",
+   "evidenceModelVersion": "v7"
+  },
+  {
+   "source": "rule",
+   "ruleCode": "TOP_OIL",
+   "status": "active",
+   "holdUntil": "2026-07-10T21:00:00Z",
+   "parameterName": "Температура верхних слоёв масла",
+   "ackUser": null,
+   "ackAt": null,
+   "resetAt": null,
+   "mlModelVersion": null,
+   "id": 23,
+   "equipmentId": "TSN-9",
+   "level": 1,
+   "value": 70.7,
+   "setpoint": 70.0,
+   "raisedAt": "2026-07-10T08:20:00Z"
+  }
+ ],
+ "evidence": {
+  "17": {
+   "hour": "2026-07-10T08:00:00Z",
+   "modelVersion": "v7",
+   "measured": 71.4,
+   "predicted": 69.98,
+   "E": 1.42,
+   "fit": 0.79,
+   "level": 3,
+   "exceedCount": 4,
+   "windowSize": 6,
+   "windowContinuous": true
+  },
+  "21": {
+   "hour": "2026-07-10T07:00:00Z",
+   "modelVersion": "v7",
+   "measured": 68.2,
+   "predicted": 66.91,
+   "E": 1.29,
+   "fit": 0.79,
+   "level": 2,
+   "exceedCount": 4,
+   "windowSize": 5,
+   "windowContinuous": true
+  },
+  "22": {
+   "hour": "2026-07-10T05:00:00Z",
+   "modelVersion": "v7",
+   "measured": 65.0,
+   "predicted": 65.86,
+   "E": -0.86,
+   "fit": 0.79,
+   "level": 1,
+   "exceedCount": 1,
+   "windowSize": 6,
+   "windowContinuous": false
+  }
+ },
+ "scenarios": {
+  "multiWarning": "TSN-1",
+  "equalValues": [
+   "TSN-4",
+   "TSN-8"
+  ],
+  "lateFeed": "TSN-7",
+  "missingHour": {
+   "equipmentId": "TSN-1",
+   "key": "TOP_OIL",
+   "from": "2026-07-10T02:00:00Z",
+   "to": "2026-07-10T03:00:00Z"
+  },
+  "restored": {
+   "equipmentId": "TSN-11",
+   "key": "TOP_OIL",
+   "from": "2026-07-10T04:00:00Z",
+   "to": "2026-07-10T05:00:00Z"
+  },
+  "mlVersionChange": {
+   "equipmentId": "TSN-10",
+   "at": "2026-07-10T03:00:00Z",
+   "from": "v6",
+   "to": "v7"
+  },
+  "passportChange": {
+   "equipmentId": "TSN-4",
+   "effectiveFrom": "2026-07-01T00:00:00Z",
+   "value": 63
+  },
+  "oilFallback": "TSN-6",
+  "stale": "TSN-12"
+ }
+}

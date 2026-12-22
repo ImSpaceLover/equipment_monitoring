@@ -6,6 +6,12 @@ import ruRU from 'antd/locale/ru_RU';
 import { AuthProvider } from './auth';
 import { initStomp } from './api/stomp';
 import App from './App';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-sans/700.css';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
 import './styles.css';
 
 initStomp();

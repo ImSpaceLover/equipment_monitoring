@@ -147,6 +147,29 @@ class GatewayFilterTest {
     }
 
     @Test
+    void monitorRoutesAreForEngineerAndAdminOnly() {
+        get("/api/diagnostics/monitor/snapshot", "ENGINEER").expectStatus().isOk().expectBody(String.class)
+                .value(b -> org.assertj.core.api.Assertions.assertThat(b)
+                        .contains("path=/api/diagnostics/monitor/snapshot", "role=ENGINEER"));
+        get("/api/diagnostics/monitor/TSN-1/context", "ADMIN").expectStatus().isOk();
+        client.post().uri("/api/diagnostics/monitor/TSN-1/series")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token("ENGINEER")).exchange().expectStatus().isOk();
+        for (String role : new String[]{"OPERATOR", "LAB", "DEMO"}) {
+            get("/api/diagnostics/monitor/snapshot", role).expectStatus().isForbidden()
+                    .expectBody().jsonPath("$.error").isEqualTo("FORBIDDEN");
+            get("/api/diagnostics/monitor/TSN-1/context", role).expectStatus().isForbidden();
+            client.post().uri("/api/diagnostics/monitor/TSN-1/series")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(role)).exchange().expectStatus().isForbidden();
+        }
+        get("/api/diagnostics/monitor/snapshot", null).expectStatus().isUnauthorized();
+        client.post().uri("/api/diagnostics/monitor/TSN-1/series").exchange().expectStatus().isUnauthorized();
+        // the original diagnostics routes are unchanged: operator acknowledgement still passes the gateway
+        client.post().uri("/api/diagnostics/warnings/1/ack?expectedLevel=2")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token("OPERATOR")).exchange().expectStatus().isOk();
+        get("/api/diagnostics/equipment", "DEMO").expectStatus().isOk();
+    }
+
+    @Test
     void publicPathsNeedNoToken() {
         client.post().uri("/api/auth/login").exchange().expectStatus().isOk();
         client.post().uri("/api/auth/refresh").exchange().expectStatus().isOk();

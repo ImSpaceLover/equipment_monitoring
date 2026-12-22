@@ -120,3 +120,34 @@ body { background: #f1f5f9; }
   .app-content .ant-form-inline .ant-form-item { width: 100%; }
   .app-content .ant-form-inline .ant-form-item-control { min-width: 0; }
 }
+
+/* ---------- navigation rail of the engineer shell ---------- */
+.rail-shell { flex-direction: row !important; background: #102b50 !important; }
+.nav-rail {
+  width: 74px; flex: none; background: #102b50; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  position: sticky; top: 0; height: 100vh; padding-bottom: 14px;
+}
+.nav-rail .brand-tile { width: 74px; height: 74px; background: #3579fd; display: grid; place-items: center; margin-bottom: 18px; color: #fff; }
+.nav-rail a, .nav-rail .rail-btn {
+  width: 50px; height: 50px; border-radius: 8px; display: grid; place-items: center; color: #c6d6ee; font-size: 22px; border: 0; background: none; cursor: pointer;
+}
+.nav-rail a:hover, .nav-rail .rail-btn:hover { background: #1c3d6b; color: #fff; }
+.nav-rail a[aria-current='page'] { background: #1f3f6e; color: #fff; box-shadow: inset 3px 0 0 #3579fd; }
+.nav-rail a:focus-visible, .nav-rail .rail-btn:focus-visible { outline: 2px solid #8fb5ff; outline-offset: 2px; }
+.nav-rail .spacer { flex: 1; }
+.nav-rail .avatar { width: 48px; height: 48px; border-radius: 50%; border: 1px solid #4b6a95; color: #fff; font-weight: 600; font-size: 15px; background: #1c3d6b; }
+.nav-rail .rail-conn { width: 10px; height: 10px; border-radius: 50%; margin-bottom: 8px; }
+.rail-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
+.rail-main { background: #f1f5f9; }
+.rail-main.cobalt-route { background: #fcfcff; }
+.rail-shell .app-content.cobalt-content { max-width: 1600px; padding: 32px 40px 40px; margin: 0 auto; }
+.rail-shell .rail-header { display: none !important; }
+@media (max-width: 767px) {
+  .rail-shell { flex-direction: column !important; }
+  .rail-shell .nav-rail { display: none; }
+  .rail-shell .rail-header { display: flex !important; }
+  .rail-shell .app-content.cobalt-content { padding: 16px 12px 28px; }
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+  .rail-shell .app-content.cobalt-content { padding: 24px 24px 32px; }
+}

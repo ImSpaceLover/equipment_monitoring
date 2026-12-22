@@ -5,10 +5,12 @@ import { hasRole, useAuth } from './auth';
 import { ROLE_HOME } from './utils/format';
 import AppLayout from './components/AppLayout';
 import LoginPage from './pages/LoginPage';
+import { CLASSIC_ENGINEER_PATH, ENGINEER_UI } from './featureFlags';
 
 const OperatorPage = lazy(() => import('./pages/OperatorPage'));
 const LabPage = lazy(() => import('./pages/lab/LabPage'));
 const EngineerPage = lazy(() => import('./pages/engineer/EngineerPage'));
+const ClassicEngineerPage = lazy(() => import('./pages/engineer/ClassicEngineerPage'));
 const ReportsPage = lazy(() => import('./pages/engineer/ReportsPage'));
 const SettingsPage = lazy(() => import('./pages/engineer/SettingsPage'));
 const HistoryPage = lazy(() => import('./pages/engineer/HistoryPage'));
@@ -44,7 +46,10 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/operator" element={<Guard roles={['OPERATOR']}><Suspense fallback={fallback}><OperatorPage /></Suspense></Guard>} />
         <Route path="/lab" element={<Guard roles={['LAB']}><Suspense fallback={fallback}><LabPage /></Suspense></Guard>} />
-        <Route path="/engineer" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><EngineerPage /></Suspense></Guard>} />
+        <Route path="/engineer" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}>
+          {ENGINEER_UI === 'classic' ? <ClassicEngineerPage /> : <EngineerPage />}
+        </Suspense></Guard>} />
+        <Route path={CLASSIC_ENGINEER_PATH} element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><ClassicEngineerPage /></Suspense></Guard>} />
         <Route path="/engineer/reports" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><ReportsPage /></Suspense></Guard>} />
         <Route path="/engineer/history" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><HistoryPage /></Suspense></Guard>} />
         <Route path="/engineer/settings" element={<Guard roles={['ENGINEER']}><Suspense fallback={fallback}><SettingsPage /></Suspense></Guard>} />

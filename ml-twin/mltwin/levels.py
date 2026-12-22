@@ -6,6 +6,7 @@ seed: level1 >= 1, level2 >= 2, level3 >= 4, level4 >= 6); additionally level 4 
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Iterable, Mapping, Sequence
 
 WINDOW_HOURS = 6
@@ -39,6 +40,17 @@ def compute_level(abs_e: Sequence[float], fit: float,
     if abs(values[-1]) > 2 * fit:
         level = 4
     return level, count
+
+
+def window_continuous(hours: Sequence[datetime], window: int = WINDOW_HOURS) -> bool:
+    """True if the window is full (``window`` observations) and its hours are consecutive model hours.
+
+    hours: model-hour starts of the observations, oldest first (the timestamps of the same observations
+    that compute_level counts). A gap (a skipped hour) or a partial window gives False."""
+    hs = list(hours)
+    if len(hs) != window:
+        return False
+    return all(b - a == timedelta(hours=1) for a, b in zip(hs, hs[1:]))
 
 
 def level_series(abs_e: Iterable[float], fit: float,

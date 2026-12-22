@@ -237,3 +237,54 @@ contradict it. The cross-service contract that follows from them is in `docs/DES
     Alternative rejected: changing the level rule (level 1 only from 2 of 6 hours above FIT) — it would lower
     the rate but slow detection and delay warnings; the calibrated threshold lowers the rate without touching
     detection. The default stays `spec` so the documented spec behaviour is unchanged unless explicitly enabled.
+61. ML evidence (Cobalt spec 05): ml-twin adds the optional fields `exceedCount`, `windowSize` and
+    `windowContinuous` to `ml.residual` (the count already computed by `compute_level`; the level rule is
+    unchanged). diagnostics-service stores every result in the new table `ml_evidence` (key equipment, model
+    hour, model version; `ON CONFLICT DO NOTHING`, so a Kafka replay changes nothing) in the same transaction as
+    the `calc_value` rows. The migration is `V6__ml_evidence.sql`, not `V5__...` as the spec names it, because
+    V5 (`V5__ml_fit_mode.sql`) already exists. Messages of older producers are stored with `NULL` count / window
+    (unknown, never inferred from the level). Reason: the monitor must show the count behind a level and the
+    model version of each hour; storing them atomically with `calc_value` prevents an hour that exists in one
+    table but not the other.
+62. The warning evaluation of an ML result runs after (and independently of) that storage transaction: if the
+    storage fails the warning is still evaluated, the failure is logged and counted
+    (`ThermalService.mlStoreFailures()`), and the warning has no evidence link. `warning.evidence_hour` /
+    `evidence_model_version` link an ML warning to its `ml_evidence` row; they are set when the warning is
+    created, raised or lowered, and kept when the hold is only extended (the evidence that caused the level).
+63. `windowContinuous` is true only when the level window holds exactly six observations whose model hours are
+    consecutive (no gap); a shorter (warm-up or after a gap) window is false.
+64. Monitor watermark `modelTo` = latest sampled minute of any non-EVENT channel of the accessible TSN + 1 minute
+    (model time, emulator `TIME_SCALE`, decision 18); `null` without measurements, and then current cells are
+    `unavailable` while the history remains reachable through `extents` (series are bounded by the latest
+    extent instead). Staleness: minute data older than two nominal periods (120 s), an ML hour when the next
+    hour is more than 15 model minutes overdue. The snapshot `eventHour` is the last completed model hour before
+    `modelTo`.
+65. Event coverage of `EVENT_COUNT` comes from the collector heartbeat in model time — minutes with at least one
+    measurement sample from any channel of the unit on the ASU TP connection of its EVENT channel — and not from
+    `comm_session`. Reason: `comm_session` is written in wall time (`Instant.now()`) while events, measurements
+    and buckets are in model time; under `TIME_SCALE` a wall-clock session can never cover a model hour. No
+    coverage gives `null` (`missing`, `no_event_coverage`), never a fabricated zero; partial coverage gives the
+    count with `quality: partial` and the covered / expected minutes.
+66. Monitor buckets: minute data is first classified per minute (valid = at least one valid sample, else
+    restored, else invalid), then grouped with `time_bucket(step, minute, origin => from)` so buckets start at the
+    window start; statistics are over the minute means of valid samples, counts are minutes. A bucket with only
+    restored data has `value: null` and the restored mean as `restoredValue` (restored values are never drawn as
+    measurements); the snapshot shows a restored-only latest minute as the restored mean with
+    `quality: restored`. `K` uses the `RATED_CURRENT_HV` effective at each minute (the denominator changes with
+    the passport history). ML series use whole UTC hours (step >= 1 h, origin = hour of `from`); a bucket
+    reaching outside the window is an `edge` with no value, and a bucket spanning two model versions has no
+    statistic (`mixedVersions`).
+67. ML hours published before `ml_evidence` existed are shown from `calc_value` with `provenance: legacy`: `E`
+    is derived from the measured hour mean minus the prediction (`derived: true`) and `ML_EXCEED_HOURS` stays
+    unknown. When several model versions published the same hour, the row whose prediction matches the one in
+    `calc_value` is used; if that is still ambiguous the value is `unavailable` (`ml_mixed_versions`).
+68. Monitor API errors are `{code, message, field, correlationId}` with fixed codes (400 `malformed_request`,
+    `invalid_request`, `unknown_key`, `invalid_cursor`; 404 `unknown_equipment`; 422 `invalid_window`,
+    `invalid_resolution`, `too_many_points`, `too_many_series`; 403 `forbidden`; 503 `data_unavailable`; 500
+    `internal_error`), handled only for `MonitorController` so the existing endpoints keep their error format.
+    Warning counts and each series source group run under a savepoint inside the one read-only REPEATABLE READ
+    transaction: a failing part becomes `warningsAvailable: false` (counts `null`) or a per-series error
+    (`unavailable`, retryable) instead of failing the whole response. Rate limiting (429) is not implemented.
+69. Access to `/api/diagnostics/monitor/**` is ENGINEER and ADMIN only, at the gateway (a rule placed before the
+    broad `/api/diagnostics` rule, which keeps every other diagnostics path, e.g. the operator acknowledgement,
+    unchanged) and again in the service (`@PreAuthorize` on the controller).

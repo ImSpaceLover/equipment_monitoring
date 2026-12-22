@@ -20,7 +20,13 @@ class TelemetryValid(BaseModel):
 
 
 class MlResidual(BaseModel):
-    """Topic ml.residual: ts = start of the model hour."""
+    """Topic ml.residual: ts = start of the model hour.
+
+    Evidence of the level (optional, absent in messages of older producers):
+    exceedCount = number of the window's observations with |E| > FIT (the count compute_level used),
+    windowSize = number of hourly observations in the window (<= 6),
+    windowContinuous = the window holds 6 observations of consecutive model hours (judged from their own hours).
+    """
     model_config = ConfigDict(populate_by_name=True)
     ts: str
     equipmentId: str
@@ -30,6 +36,9 @@ class MlResidual(BaseModel):
     E: Optional[float]
     fit: Optional[float]
     level: Optional[int]
+    exceedCount: Optional[int] = None
+    windowSize: Optional[int] = None
+    windowContinuous: Optional[bool] = None
 
 
 class TrainRequest(BaseModel):

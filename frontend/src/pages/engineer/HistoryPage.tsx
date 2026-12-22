@@ -47,7 +47,7 @@ import {
   EVENT_TYPES,
 } from '../../utils/labels';
 import { MlExplainerPanel } from '../../components/MlExplainer';
-import { loadSeries, mlSeries, TEMP_MARKS, temperatureSeries } from './EngineerPage';
+import { loadSeries, mlSeries, TEMP_MARKS, temperatureSeries } from './ClassicEngineerPage';
 
 type Range = [Dayjs, Dayjs];
 type Preset = 'all' | '30d' | '7d' | '24h' | 'custom';

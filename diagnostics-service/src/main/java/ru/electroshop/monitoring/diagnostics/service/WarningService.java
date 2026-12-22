@@ -34,6 +34,10 @@ public class WarningService {
     private static final Logger log = LoggerFactory.getLogger(WarningService.class);
     static final List<String> OPEN = List.of("active", "acknowledged");
 
+    /** ML result (ml_evidence key) that a warning evaluation is based on. */
+    public record Evidence(Instant hour, String modelVersion) {
+    }
+
     private static final class Tracked {
         WarningLevelState state = new WarningLevelState();
         Long warningId;
@@ -97,6 +101,16 @@ public class WarningService {
      */
     public synchronized void evaluate(EquipmentRow eq, String parameterCode, Double value, Instant ts,
                                       Integer mlModelId) {
+        evaluate(eq, parameterCode, value, ts, mlModelId, null);
+    }
+
+    /**
+     * As {@link #evaluate(EquipmentRow, String, Double, Instant, Integer)}; evidence (ML results only) is linked to
+     * the warning when it is created or its level changes (warning.evidence_hour / evidence_model_version), so the
+     * warning keeps the result that set its current level and never gets the evidence of a later hour copied in.
+     */
+    public synchronized void evaluate(EquipmentRow eq, String parameterCode, Double value, Instant ts,
+                                      Integer mlModelId, Evidence evidence) {
         RuleSet rs = refs.rules(eq.typeId(), parameterCode).orElse(null);
         if (rs == null || rs.rules().isEmpty()) {
             return;
@@ -114,7 +128,7 @@ public class WarningService {
         List<Transition> transitions = t.state.update(l, ts, rs);
         for (Transition tr : transitions) {
             try {
-                apply(tr, t, eq, rs, value, ts, mlModelId);
+                apply(tr, t, eq, rs, value, ts, mlModelId, evidence);
             } catch (Exception e) {
                 log.error("Warning {} of {} {} not stored: {}", tr, eq.code(), parameterCode, e.getMessage(), e);
             }
@@ -125,7 +139,7 @@ public class WarningService {
     }
 
     private void apply(Transition tr, Tracked t, EquipmentRow eq, RuleSet rs, Double value, Instant ts,
-                       Integer mlModelId) {
+                       Integer mlModelId, Evidence evidence) {
         WarningLevelState s = t.state;
         switch (tr) {
             case RESET -> {
@@ -154,6 +168,10 @@ public class WarningService {
                 w.setRaisedAt(ts);
                 w.setHoldUntil(s.holdUntil());
                 w.setStatus("active");
+                if (evidence != null) {
+                    w.setEvidenceHour(evidence.hour());
+                    w.setEvidenceModelVersion(evidence.modelVersion());
+                }
                 w = warnings.save(w);
                 t.warningId = w.getId();
                 log.info("Warning {} created: {} {} level {} value {}", w.getId(), eq.code(), rs.parameterCode(),
@@ -171,6 +189,11 @@ public class WarningService {
                     w.setHoldUntil(s.holdUntil());
                     if (mlModelId != null && "ml".equals(w.getSource())) {
                         w.setMlModelId(mlModelId);
+                    }
+                    if (tr != Transition.HOLD_EXTENDED) {
+                        // the level changed: the result of this hour is now the basis of the warning (or unknown)
+                        w.setEvidenceHour(evidence == null ? null : evidence.hour());
+                        w.setEvidenceModelVersion(evidence == null ? null : evidence.modelVersion());
                     }
                     if (tr == Transition.RAISED) {
                         w.setStatus("active");

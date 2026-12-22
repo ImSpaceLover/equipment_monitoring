@@ -394,3 +394,45 @@ export function fmtField(key: string, v: unknown): string {
   }
   return eqInText(s);
 }
+
+// ---------- Cobalt monitor (/engineer): provenance, quality and reasons of live values ----------
+/** First line of a source hint: who produced the value. */
+export const MONITOR_SOURCES: Record<string, string> = {
+  asutp: 'Данные из АСУ ТП',
+  thermal: 'Рассчитано системой',
+  derived: 'Рассчитано системой',
+  ml: 'Рассчитано ML-моделью',
+  manual: 'Введено вручную',
+  passport: 'По паспорту',
+  protocol: 'По протоколу',
+  unknown: 'Источник не указан',
+};
+export const monitorSourceLabel = (v: unknown) => MONITOR_SOURCES[String(v ?? 'unknown')] ?? MONITOR_SOURCES.unknown;
+
+/** Short source name for lists (parameter editor, source filter). */
+export const MONITOR_SOURCE_SHORT: Record<string, string> = {
+  asutp: 'АСУ ТП', thermal: 'Расчёт', derived: 'Расчёт', ml: 'Расчёт ML',
+  manual: 'Вручную', passport: 'Паспорт', protocol: 'Протокол', unknown: 'Не указан',
+};
+
+export const MONITOR_QUALITY: Record<string, string> = {
+  valid: 'достоверно', partial: 'неполные данные', restored: 'восстановлено', invalid: 'недостоверно',
+  missing: 'нет данных', warming_up: 'модель накапливает данные', unavailable: 'недоступно',
+};
+export const monitorQualityLabel = (v: unknown) => (v ? MONITOR_QUALITY[String(v)] ?? humanize(String(v)) : '—');
+
+/** Why a live value is absent or not usable (machine-readable `reason` of the monitor API). */
+export const MONITOR_REASONS: Record<string, string> = {
+  no_coverage: 'Нет данных за период',
+  no_measurement: 'Нет измерения АСУ ТП',
+  invalid_measurement: 'Измерение недостоверно',
+  stale: 'Данные устарели',
+  not_computed: 'Значение не рассчитано',
+  no_rated_current: 'Не задан номинальный ток ВН',
+  no_event_coverage: 'Нет данных о работе канала событий',
+  ml_not_published: 'ML-модель не выдала результат за этот час',
+  ml_mixed_versions: 'В интервале разные версии ML-модели',
+  no_data: 'Нет данных',
+  unavailable: 'Источник данных недоступен',
+};
+export const monitorReasonLabel = (v: unknown) => (v ? MONITOR_REASONS[String(v)] ?? humanize(String(v)) : 'Нет данных');

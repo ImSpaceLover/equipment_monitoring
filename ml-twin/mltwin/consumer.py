@@ -26,7 +26,7 @@ import pandas as pd
 
 from . import config
 from .features import FEATURES, PhysState, build_features, complete_mask, phys_top_oil
-from .levels import DEFAULT_THRESHOLDS, WINDOW_HOURS, compute_level
+from .levels import DEFAULT_THRESHOLDS, WINDOW_HOURS, compute_level, window_continuous
 from .schemas import MlResidual, TelemetryValid
 
 log = logging.getLogger(__name__)
@@ -46,11 +46,14 @@ class EquipmentWindow:
     minutes: dict[datetime, dict[str, float]] = field(default_factory=dict)
     current_hour: datetime | None = None
     abs_e: deque = field(default_factory=lambda: deque(maxlen=WINDOW_HOURS))
+    # model hours (start) of the observations in abs_e, same order: evidence of the window coverage
+    e_hours: deque = field(default_factory=lambda: deque(maxlen=WINDOW_HOURS))
     last_hour_done: datetime | None = None
     phys: PhysState = field(default_factory=PhysState)
 
     def reset(self) -> None:
-        self.minutes.clear(); self.current_hour = None; self.abs_e.clear(); self.last_hour_done = None
+        self.minutes.clear(); self.current_hour = None; self.abs_e.clear(); self.e_hours.clear()
+        self.last_hour_done = None
         self.phys = PhysState()
 
     def frame(self, upto_hour: datetime) -> pd.DataFrame:
@@ -145,10 +148,13 @@ class HourlyProcessor:
         e = measured - predicted
         fit = float(bundle["fit"])
         w.abs_e.append(abs(e))
-        level, _ = compute_level(list(w.abs_e), fit, self.thresholds())
+        w.e_hours.append(hour)
+        # count = the producer's own number of |E| > FIT among the window (unrounded E), not derived from level
+        level, count = compute_level(list(w.abs_e), fit, self.thresholds())
         res = MlResidual(ts=iso_z(hour), equipmentId=tsn, modelVersion=bundle["version"],
                          predicted=round(predicted, 3), measured=round(measured, 3), E=round(e, 3),
-                         fit=round(fit, 3), level=int(level))
+                         fit=round(fit, 3), level=int(level), exceedCount=int(count),
+                         windowSize=len(w.abs_e), windowContinuous=window_continuous(list(w.e_hours)))
         self.publish(res)
         self.published += 1
         return res

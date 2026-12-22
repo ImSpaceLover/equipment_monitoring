@@ -13,7 +13,10 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -64,6 +67,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * /topic/warnings), REST cards/explain/ack, ML residual warning. TimescaleDB + Kafka in Testcontainers.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class DiagnosticsIT {
     static final String SECRET = "integration-test-secret-integration-test-secret";
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
@@ -121,6 +125,7 @@ class DiagnosticsIT {
     final HttpClient http = HttpClient.newHttpClient();
 
     @Test
+    @Order(1)
     void highLoadProducesCalcValuesWarningAndThermalCalc() throws Exception {
         for (String id : List.of("diag-telemetry", "diag-ml", "diag-health", "diag-notifications")) {
             ContainerTestUtils.waitForAssignment(registry.getListenerContainer(id), 1);
@@ -358,6 +363,367 @@ class DiagnosticsIT {
         assertThat(put.body()).contains("\"threshold\":111");
         session.disconnect();
         stomp.stop();
+    }
+
+    /**
+     * Cobalt monitor read model on controlled TSN-2 fixtures (watermark 10 July 2026 12:00 MSK = 09:00Z): exact
+     * half-open bounds, mixed validity, oil fallback, event coverage, K denominator change, ML evidence with Kafka
+     * replay, counts of more than 500 open warnings, validation errors and roles. Runs after the first test (its
+     * TSN-1 rows write no measurement, so they do not move the watermark).
+     */
+    @Test
+    @Order(2)
+    void monitorReadModel() throws Exception {
+        String engineer = jwt.issue("engineer", "ENGINEER", userId("engineer"));
+        String admin = jwt.issue("admin", "ADMIN", userId("admin"));
+        int eq2 = jdbc.queryForObject("SELECT id FROM equipment WHERE code = 'TSN-2'", Integer.class);
+        int invalidReason = jdbc.queryForObject("SELECT id FROM invalid_reason WHERE code = 'RANGE'", Integer.class);
+        int oil = channel("TOP_OIL");
+        int ambient = channel("AMBIENT");
+        int iHv = channel("I_HV");
+        int fans = channel("FANS_ON");
+        Instant d = Instant.parse("2026-07-10T00:00:00Z");
+
+        // T08: samples at 05:59, 06:00, 11:59 and 12:00 MSK of the previous day
+        Instant y = Instant.parse("2026-07-09T00:00:00Z");
+        sample(ambient, y.plusSeconds(2 * 3600 + 59 * 60), 1.0, "valid", null);
+        sample(ambient, y.plusSeconds(3 * 3600), 2.0, "valid", null);
+        sample(ambient, y.plusSeconds(8 * 3600 + 59 * 60), 3.0, "valid", null);
+        sample(ambient, y.plusSeconds(9 * 3600), 4.0, "valid", null);
+        // mixed validity of TOP_OIL: 08:50 / 08:51 valid (two samples in 08:51), 08:52 invalid, 08:53 restored;
+        // 08:55 / 08:56 restored only, 08:59 invalid (-> live fallback to the thermal estimate)
+        Instant m850 = d.plusSeconds(8 * 3600 + 50 * 60);
+        sample(oil, m850, 70.0, "valid", null);
+        sample(oil, m850.plusSeconds(60), 71.0, "valid", null);
+        sample(oil, m850.plusSeconds(90), 73.0, "valid", null);
+        sample(oil, m850.plusSeconds(120), null, "invalid", invalidReason);
+        sample(oil, m850.plusSeconds(180), 69.0, "restored", null);
+        sample(oil, m850.plusSeconds(300), 68.0, "restored", null);
+        sample(oil, m850.plusSeconds(360), 68.4, "restored", null);
+        sample(oil, m850.plusSeconds(540), null, "invalid", invalidReason);
+        insertCalc("THETA_O_CALC", "IEC60076_7_DIFF", m850.plusSeconds(540), 69.7);
+        // K: the rated HV current changes from 1924.5 to 1000 A at 08:00 (passport change)
+        jdbc.update("""
+                UPDATE parameter_value SET valid_to = ? WHERE valid_to IS NULL AND equipment_parameter_id =
+                  (SELECT ep.id FROM equipment_parameter ep JOIN parameter p ON p.id = ep.parameter_id
+                   WHERE ep.equipment_id = ? AND p.code = 'RATED_CURRENT_HV')
+                """, java.sql.Timestamp.from(d.plusSeconds(8 * 3600)), eq2);
+        jdbc.update("""
+                INSERT INTO parameter_value (equipment_parameter_id, value_num, valid_from, source)
+                SELECT ep.id, 1000, ?, 'protocol' FROM equipment_parameter ep JOIN parameter p ON p.id = ep.parameter_id
+                WHERE ep.equipment_id = ? AND p.code = 'RATED_CURRENT_HV'
+                """, java.sql.Timestamp.from(d.plusSeconds(8 * 3600)), eq2);
+        Instant m758 = d.plusSeconds(7 * 3600 + 58 * 60);
+        sample(iHv, m758, 1924.5, "valid", null);
+        sample(iHv, m758.plusSeconds(60), 1924.5, "valid", null);
+        sample(iHv, m758.plusSeconds(120), 1000.0, "valid", null);
+        sample(iHv, m758.plusSeconds(180), 1500.0, "valid", null);
+        // fans every minute 08:00-08:59 (event-feed heartbeat of the hour), switched on at 08:30
+        for (int i = 0; i < 60; i++) {
+            sample(fans, d.plusSeconds(8 * 3600 + 60L * i), i < 30 ? 0.0 : 1.0, "valid", null);
+        }
+        // two events exactly on 15-minute bucket boundaries
+        for (int minute : new int[]{15, 30}) {
+            jdbc.update("""
+                    INSERT INTO event (equipment_id, event_type_id, ts, value)
+                    SELECT ?, t.id, ?, 19245 FROM event_type t WHERE t.code = 'SHORT_CIRCUIT'
+                    """, eq2, java.sql.Timestamp.from(d.plusSeconds(8 * 3600 + 60L * minute)));
+        }
+        // legacy ML hour 06:00 (before ml_evidence): only calc_value
+        insertCalc("ML_PREDICTED", "ML_TOPOIL", d.plusSeconds(6 * 3600), 68.5);
+        insertCalc("ML_RESIDUAL_LEVEL", "ML_TOPOIL", d.plusSeconds(6 * 3600), 0);
+
+        // ML evidence through Kafka: 07:00 (new producer, sent twice = replay), 08:00 from an old producer
+        jdbc.update("""
+                INSERT INTO ml_model (equipment_id, method_id, version, fit_threshold, is_active)
+                SELECT ?, m.id, 'it-2', 0.8, true FROM method m WHERE m.code = 'ML_TOPOIL'
+                """, eq2);
+        Properties pp = new Properties();
+        pp.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
+        pp.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        pp.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        Instant h7 = d.plusSeconds(7 * 3600);
+        MlResidual r7 = new MlResidual(h7, "TSN-2", "it-2", 69.98, 71.4, 1.42, 0.8, 2, 1, 5, false);
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(pp)) {
+            producer.send(new ProducerRecord<>(Topics.ML_RESIDUAL, "TSN-2", KafkaJson.write(r7))).get();
+            producer.send(new ProducerRecord<>(Topics.ML_RESIDUAL, "TSN-2", KafkaJson.write(r7))).get();
+            producer.send(new ProducerRecord<>(Topics.ML_RESIDUAL, "TSN-2", """
+                    {"ts":"2026-07-10T08:00:00Z","equipmentId":"TSN-2","modelVersion":"it-2","predicted":70.1,
+                     "measured":70.6,"E":0.5,"fit":0.8,"level":2}""")).get();
+        }
+        awaitTrue(() -> count("SELECT count(*) FROM ml_evidence WHERE equipment_id = " + eq2) == 2
+                && count("SELECT count(*) FROM calc_value cv JOIN equipment_parameter ep ON ep.id = "
+                + "cv.equipment_parameter_id JOIN method m ON m.id = cv.method_id WHERE m.code = 'ML_TOPOIL' "
+                + "AND ep.equipment_id = " + eq2 + " AND cv.ts >= '2026-07-10T08:00:00Z'") == 2, "ML evidence");
+        Thread.sleep(500);
+        assertThat(count("SELECT count(*) FROM ml_evidence WHERE equipment_id = " + eq2)).isEqualTo(2); // replay
+        Map<String, Object> ev7 = jdbc.queryForMap("SELECT * FROM ml_evidence WHERE equipment_id = ? AND hour_start = ?",
+                eq2, java.sql.Timestamp.from(h7));
+        assertThat(((Number) ev7.get("exceed_count")).intValue()).isEqualTo(1);
+        assertThat(((Number) ev7.get("window_size")).intValue()).isEqualTo(5);
+        assertThat(ev7.get("window_continuous")).isEqualTo(false);
+        assertThat(jdbc.queryForObject("SELECT exceed_count FROM ml_evidence WHERE equipment_id = ? AND hour_start = ?",
+                Integer.class, eq2, java.sql.Timestamp.from(h7.plusSeconds(3600)))).isNull(); // old producer: unknown
+        awaitTrue(() -> count("SELECT count(*) FROM warning WHERE source = 'ml' AND equipment_id = " + eq2) == 1,
+                "TSN-2 ML warning");
+        Map<String, Object> mlWarning = jdbc.queryForMap("SELECT id, evidence_hour, evidence_model_version "
+                + "FROM warning WHERE source = 'ml' AND equipment_id = ?", eq2);
+        assertThat(((java.sql.Timestamp) mlWarning.get("evidence_hour")).toInstant()).isEqualTo(h7);
+        assertThat(mlWarning.get("evidence_model_version")).isEqualTo("it-2");
+        long mlWarningId = ((Number) mlWarning.get("id")).longValue();
+
+        // more than 500 open warnings of TSN-2 (list limit 500): counts are aggregated over the complete set
+        jdbc.update("""
+                INSERT INTO warning (equipment_id, source, rule_id, level, value, raised_at, status)
+                SELECT ?, 'rule', r.id, 1, 111, ?::timestamptz + make_interval(secs => g), CASE WHEN g <= 2 THEN 'acknowledged'
+                       ELSE 'active' END
+                FROM generate_series(1, 503) g
+                JOIN rule r ON r.level = 1 JOIN parameter p ON p.id = r.parameter_id AND p.code = 'THETA_H'
+                """, eq2, java.sql.Timestamp.from(d));
+        long active2 = count("SELECT count(*) FROM warning WHERE status = 'active' AND equipment_id = " + eq2);
+        long acked2 = count("SELECT count(*) FROM warning WHERE status = 'acknowledged' AND equipment_id = " + eq2);
+        assertThat(active2).isGreaterThan(500);
+
+        // ---- snapshot
+        HttpResponse<String> snapResp = get("/api/diagnostics/monitor/snapshot?fields=TOP_OIL,FANS_ON,K,EVENT_COUNT,"
+                + "RATED_POWER_MVA,ML_PREDICTED,ML_EXCEED_HOURS,THETA_H", engineer);
+        assertThat(snapResp.statusCode()).as(snapResp.body()).isEqualTo(200);
+        JsonNode snap = KafkaJson.MAPPER.readTree(snapResp.body());
+        assertThat(snap.get("revision").asString()).startsWith("snap-");
+        assertThat(Instant.parse(snap.get("modelTo").asString())).isEqualTo(d.plusSeconds(9 * 3600));
+        assertThat(snap.get("eventHour").get("from").asString()).isEqualTo("2026-07-10T08:00:00Z");
+        assertThat(snap.get("total").asInt()).isEqualTo(2).isEqualTo(snap.get("rows").size());
+        assertThat(snap.get("warningsAvailable").asBoolean()).isTrue();
+        JsonNode t1 = snap.get("rows").get(0);
+        JsonNode t2 = snap.get("rows").get(1);
+        assertThat(t1.get("equipmentId").asString()).isEqualTo("TSN-1");
+        assertThat(t2.get("equipmentId").asString()).isEqualTo("TSN-2");
+        assertThat(t2.get("location").asString()).contains("ячейка 2");
+        assertThat(t2.get("activeCount").asLong()).isEqualTo(active2);
+        assertThat(t2.get("acknowledgedCount").asLong()).isEqualTo(acked2);
+        assertThat(t2.get("maxActiveLevel").asInt()).isEqualTo(2);
+        assertThat(t2.get("lastSampleTs").asString()).isEqualTo("2026-07-10T08:59:00Z");
+        assertThat(t1.get("lastSampleTs").isNull()).isTrue();
+        JsonNode v = t2.get("values");
+        assertThat(v.get("TOP_OIL").get("value").asDouble()).isEqualTo(69.7);
+        assertThat(v.get("TOP_OIL").get("source").asString()).isEqualTo("thermal");
+        assertThat(v.get("TOP_OIL").get("sourceKey").asString()).isEqualTo("THETA_O_CALC");
+        assertThat(v.get("TOP_OIL").get("reason").asString()).isEqualTo("no_measurement");
+        assertThat(v.get("FANS_ON").get("value").isBoolean()).isTrue();
+        assertThat(v.get("FANS_ON").get("value").asBoolean()).isTrue();
+        assertThat(v.get("K").get("value").asDouble()).isEqualTo(1.5);
+        assertThat(v.get("K").get("stale").asBoolean()).isTrue();
+        assertThat(v.get("EVENT_COUNT").get("value").asInt()).isEqualTo(2);
+        assertThat(v.get("EVENT_COUNT").get("quality").asString()).isEqualTo("valid");
+        assertThat(v.get("RATED_POWER_MVA").get("value").asDouble()).isEqualTo(80.0);
+        assertThat(v.get("RATED_POWER_MVA").get("source").asString()).isEqualTo("passport");
+        assertThat(v.get("RATED_POWER_MVA").has("effectiveFrom")).isTrue();
+        assertThat(v.get("ML_PREDICTED").get("value").asDouble()).isEqualTo(70.1);
+        assertThat(v.get("ML_PREDICTED").get("modelVersion").asString()).isEqualTo("it-2");
+        assertThat(v.get("ML_PREDICTED").get("to").asString()).isEqualTo("2026-07-10T09:00:00Z");
+        assertThat(v.get("ML_EXCEED_HOURS").get("value").isNull()).isTrue();   // old producer: count unknown
+        assertThat(v.get("THETA_H").get("value").isNull()).isTrue();
+        assertThat(v.get("THETA_H").get("reason").asString()).isEqualTo("not_computed");
+        JsonNode e1 = t1.get("values").get("EVENT_COUNT");
+        assertThat(e1.get("value").isNull()).isTrue();                          // no feed evidence: no zero
+        assertThat(e1.get("reason").asString()).isEqualTo("no_event_coverage");
+        assertThat(get("/api/diagnostics/monitor/snapshot", admin).statusCode()).isEqualTo(200);
+        assertThat(KafkaJson.MAPPER.readTree(get("/api/diagnostics/monitor/snapshot", engineer).body())
+                .get("rows").get(0).get("values").size()).isZero();
+
+        // ---- series
+        String seriesPath = "/api/diagnostics/monitor/TSN-2/series";
+        JsonNode bounds = postSeries(seriesPath, engineer, """
+                {"windows":[{"id":"A","keys":["AMBIENT"],"from":"2026-07-09T03:00:00Z","to":"2026-07-09T09:00:00Z",
+                 "stepSeconds":60,"maxPoints":1200}]}""");
+        JsonNode bp = bounds.get("series").get(0).get("points");
+        assertThat(bp.size()).isEqualTo(360);
+        List<String> present = new java.util.ArrayList<>();
+        for (JsonNode p : bp) {
+            if (!p.get("value").isNull()) {
+                present.add(p.get("ts").asString() + "=" + p.get("value").asDouble());
+            }
+        }
+        assertThat(present).containsExactly("2026-07-09T03:00:00Z=2.0", "2026-07-09T08:59:00Z=3.0");
+        assertThat(bp.get(1).get("quality").asString()).isEqualTo("missing");
+
+        JsonNode mixed = postSeries(seriesPath, engineer, """
+                {"windows":[{"id":"A","keys":["TOP_OIL"],"from":"2026-07-10T08:50:00Z","to":"2026-07-10T09:00:00Z",
+                 "stepSeconds":300}]}""");
+        JsonNode mp = mixed.get("series").get(0).get("points");
+        assertThat(mp.size()).isEqualTo(2);
+        assertThat(mp.get(0).get("valid").asInt()).isEqualTo(2);
+        assertThat(mp.get(0).get("invalid").asInt()).isEqualTo(1);
+        assertThat(mp.get(0).get("restored").asInt()).isEqualTo(1);
+        assertThat(mp.get(0).get("expected").asInt()).isEqualTo(5);
+        assertThat(mp.get(0).get("quality").asString()).isEqualTo("partial");
+        assertThat(mp.get(0).get("value").asDouble()).isEqualTo(71.0);   // mean of minute means 70 and 72
+        assertThat(mp.get(0).get("min").asDouble()).isEqualTo(70.0);
+        assertThat(mp.get(0).get("max").asDouble()).isEqualTo(72.0);
+        assertThat(mp.get(1).get("quality").asString()).isEqualTo("restored");
+        assertThat(mp.get(1).get("value").isNull()).isTrue();
+        assertThat(mp.get(1).get("restoredValue").asDouble()).isCloseTo(68.2, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(mp.get(1).get("restored").asInt()).isEqualTo(2);
+
+        JsonNode k = postSeries(seriesPath, engineer, """
+                {"windows":[{"id":"A","keys":["K"],"from":"2026-07-10T07:58:00Z","to":"2026-07-10T08:02:00Z",
+                 "stepSeconds":60}]}""");
+        JsonNode kp = k.get("series").get(0).get("points");
+        assertThat(kp.size()).isEqualTo(4);
+        assertThat(kp.get(0).get("value").asDouble()).isEqualTo(1.0);
+        assertThat(kp.get(2).get("value").asDouble()).isEqualTo(1.0);   // 1000 A / new 1000 A
+        assertThat(kp.get(3).get("value").asDouble()).isEqualTo(1.5);
+
+        JsonNode ev = postSeries(seriesPath, engineer, """
+                {"windows":[{"id":"E","keys":["EVENT_COUNT","FANS_ON"],"from":"2026-07-10T08:00:00Z",
+                  "to":"2026-07-10T09:00:00Z","stepSeconds":900},
+                 {"id":"L","keys":["EVENT_COUNT"],"from":"2026-07-10T07:00:00Z","to":"2026-07-10T08:00:00Z",
+                  "stepSeconds":900},
+                 {"id":"N","keys":["EVENT_COUNT"],"from":"2026-07-10T05:00:00Z","to":"2026-07-10T06:00:00Z"}]}""");
+        JsonNode evp = ev.get("series").get(0).get("points");
+        assertThat(ev.get("series").get(0).get("stat").asString()).isEqualTo("count");
+        assertThat(List.of(evp.get(0).get("value").asInt(), evp.get(1).get("value").asInt(),
+                evp.get(2).get("value").asInt(), evp.get(3).get("value").asInt())).containsExactly(0, 1, 1, 0);
+        JsonNode fp = ev.get("series").get(1).get("points");
+        assertThat(fp.get(1).get("value").asDouble()).isEqualTo(0.0);
+        assertThat(fp.get(2).get("value").asDouble()).isEqualTo(1.0);
+        assertThat(fp.get(2).get("changeCount").asInt()).isEqualTo(1);   // switched on at 08:30
+        for (JsonNode p : fp) {
+            assertThat(p.get("value").asDouble()).isIn(0.0, 1.0);
+        }
+        JsonNode lost = ev.get("series").get(2).get("points");
+        assertThat(lost.get(0).get("value").isNull()).isTrue();
+        assertThat(lost.get(0).get("reason").asString()).isEqualTo("no_event_coverage");
+        assertThat(lost.get(3).get("quality").asString()).isEqualTo("partial");   // 07:58, 07:59 sampled
+        assertThat(ev.get("series").get(3).get("points").size()).isZero();
+        assertThat(ev.get("series").get(3).get("reason").asString()).isEqualTo("no_event_coverage");
+
+        JsonNode mlSeries = postSeries(seriesPath, engineer, """
+                {"windows":[{"id":"A","keys":["ML_PREDICTED","ML_EXCEED_HOURS"],"from":"2026-07-10T06:00:00Z",
+                  "to":"2026-07-10T09:00:00Z","stepSeconds":3600}]}""");
+        JsonNode pred = mlSeries.get("series").get(0).get("points");
+        assertThat(pred.size()).isEqualTo(3);
+        assertThat(pred.get(0).get("provenance").asString()).isEqualTo("legacy");
+        assertThat(pred.get(0).get("value").asDouble()).isEqualTo(68.5);
+        assertThat(pred.get(1).get("modelVersion").asString()).isEqualTo("it-2");
+        assertThat(pred.get(1).get("E").asDouble()).isEqualTo(1.42);
+        assertThat(pred.get(1).get("exceedCount").asInt()).isEqualTo(1);
+        assertThat(pred.get(1).get("windowSize").asInt()).isEqualTo(5);
+        assertThat(pred.get(1).get("windowContinuous").asBoolean()).isFalse();
+        JsonNode cnt = mlSeries.get("series").get(1).get("points");
+        assertThat(cnt.get(0).get("value").isNull()).isTrue();            // legacy hour: count unknown
+        assertThat(cnt.get(1).get("value").asInt()).isEqualTo(1);
+        assertThat(cnt.get(2).get("value").isNull()).isTrue();            // old producer
+
+        // ---- context: complete counts, keyset pages, linked evidence
+        HttpResponse<String> ctxResp = get("/api/diagnostics/monitor/TSN-2/context", engineer);
+        assertThat(ctxResp.statusCode()).as(ctxResp.body()).isEqualTo(200);
+        JsonNode ctx = KafkaJson.MAPPER.readTree(ctxResp.body());
+        assertThat(ctx.get("activeCount").asLong()).isEqualTo(active2);
+        assertThat(ctx.get("acknowledgedCount").asLong()).isEqualTo(acked2);
+        assertThat(ctx.get("ratedPower").get("value").asDouble()).isEqualTo(80.0);
+        assertThat(ctx.get("modelTo").asString()).isEqualTo("2026-07-10T09:00:00Z");
+        assertThat(ctx.get("extents").get("TOP_OIL").get("to").asString()).isEqualTo("2026-07-10T09:00:00Z");
+        assertThat(ctx.get("extents").get("ML_PREDICTED").get("from").asString()).isEqualTo("2026-07-10T06:00:00Z");
+        assertThat(ctx.get("extents").get("THETA_H").isNull()).isTrue();
+        assertThat(ctx.get("cadenceSeconds").get("ML_PREDICTED").asInt()).isEqualTo(3600);
+        assertThat(ctx.get("warnings").size()).isEqualTo(100);
+        assertThat(ctx.get("warnings").get(0).get("id").asLong()).isEqualTo(mlWarningId); // level 2 first
+        JsonNode linked = ctx.get("evidence").get(String.valueOf(mlWarningId));
+        assertThat(linked.get("hour").asString()).isEqualTo("2026-07-10T07:00:00Z");
+        assertThat(linked.get("exceedCount").asInt()).isEqualTo(1);
+        assertThat(linked.get("windowContinuous").asBoolean()).isFalse();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        String cursor = null;
+        int pages = 0;
+        do {
+            JsonNode page = KafkaJson.MAPPER.readTree(get("/api/diagnostics/monitor/TSN-2/context?limit=500"
+                    + (cursor == null ? "" : "&cursor=" + cursor), engineer).body());
+            page.get("warnings").forEach(w -> assertThat(seen.add(w.get("id").asLong())).isTrue());
+            cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
+            pages++;
+        } while (cursor != null && pages < 10);
+        assertThat((long) seen.size()).isEqualTo(active2 + acked2);
+        assertThat(pages).isEqualTo(2);
+
+        // ---- errors
+        HttpResponse<String> unknownKey = get("/api/diagnostics/monitor/snapshot?fields=TOP_OIL,NOPE", engineer);
+        assertThat(unknownKey.statusCode()).isEqualTo(400);
+        JsonNode uk = KafkaJson.MAPPER.readTree(unknownKey.body());
+        assertThat(uk.get("code").asString()).isEqualTo("unknown_key");
+        assertThat(uk.get("field").asString()).isEqualTo("fields");
+        assertThat(uk.get("correlationId").asString()).isNotBlank();
+        HttpResponse<String> reversed = postJson(seriesPath, engineer, """
+                {"windows":[{"id":"A","keys":["TOP_OIL"],"from":"2026-07-10T09:00:00Z","to":"2026-07-10T03:00:00Z"}]}""");
+        assertThat(reversed.statusCode()).isEqualTo(422);
+        assertThat(reversed.body()).contains("\"code\":\"invalid_window\"", "\"field\":\"windows[0].to\"");
+        HttpResponse<String> future = postJson(seriesPath, engineer, """
+                {"windows":[{"id":"A","keys":["TOP_OIL"],"from":"2026-07-10T03:00:00Z","to":"2026-07-10T09:01:00Z"}]}""");
+        assertThat(future.statusCode()).isEqualTo(422);
+        assertThat(postJson(seriesPath, engineer, "{\"windows\": [").statusCode()).isEqualTo(400);
+        assertThat(postJson(seriesPath, engineer, """
+                {"windows":[{"id":"A","keys":["DROP"],"from":"2026-07-10T03:00:00Z","to":"2026-07-10T09:00:00Z"}]}""")
+                .body()).contains("unknown_key").doesNotContain("SQL");
+        HttpResponse<String> unknownTsn = get("/api/diagnostics/monitor/NOPE/context", engineer);
+        assertThat(unknownTsn.statusCode()).isEqualTo(404);
+        assertThat(unknownTsn.body()).contains("unknown_equipment");
+        assertThat(postJson("/api/diagnostics/monitor/NOPE/series", engineer, """
+                {"windows":[{"id":"A","keys":["TOP_OIL"],"from":"2026-07-10T03:00:00Z","to":"2026-07-10T09:00:00Z"}]}""")
+                .statusCode()).isEqualTo(404);
+        assertThat(get("/api/diagnostics/monitor/TSN-2/context?cursor=%21%21", engineer).statusCode()).isEqualTo(400);
+
+        // ---- roles (ENG-03): the service enforces them as well as the gateway
+        for (String role : List.of("OPERATOR", "LAB", "DEMO")) {
+            String t = jwt.issue(role.toLowerCase(), role, userId(role.toLowerCase()));
+            HttpResponse<String> denied = get("/api/diagnostics/monitor/snapshot", t);
+            assertThat(denied.statusCode()).as(role).isEqualTo(403);
+            assertThat(postJson(seriesPath, t, "{\"windows\":[]}").statusCode()).as(role).isEqualTo(403);
+            assertThat(get("/api/diagnostics/monitor/TSN-2/context", t).statusCode()).as(role).isEqualTo(403);
+        }
+        assertThat(get("/api/diagnostics/monitor/snapshot", null).statusCode()).isEqualTo(401);
+        // existing operator acknowledgement on the original endpoint still works
+        String operator = jwt.issue("operator", "OPERATOR", userId("operator"));
+        assertThat(post("/api/diagnostics/warnings/" + mlWarningId + "/ack?expectedLevel=2", operator).statusCode())
+                .isEqualTo(200);
+        JsonNode after = KafkaJson.MAPPER.readTree(get("/api/diagnostics/monitor/TSN-2/context", engineer).body());
+        assertThat(after.get("activeCount").asLong()).isEqualTo(active2 - 1);
+        assertThat(after.get("acknowledgedCount").asLong()).isEqualTo(acked2 + 1);
+    }
+
+    private int channel(String parameterCode) {
+        return jdbc.queryForObject("""
+                SELECT c.id FROM channel c JOIN equipment_parameter ep ON ep.id = c.equipment_parameter_id
+                JOIN parameter p ON p.id = ep.parameter_id JOIN equipment e ON e.id = ep.equipment_id
+                WHERE e.code = 'TSN-2' AND p.code = ?
+                """, Integer.class, parameterCode);
+    }
+
+    private void sample(int channelId, Instant ts, Double value, String validity, Integer reasonId) {
+        jdbc.update("INSERT INTO measurement (channel_id, ts, value, validity, reason_id) VALUES (?, ?, ?, ?, ?)",
+                channelId, java.sql.Timestamp.from(ts), value, validity, reasonId);
+    }
+
+    private void insertCalc(String parameterCode, String methodCode, Instant ts, double value) {
+        jdbc.update("""
+                INSERT INTO calc_value (equipment_parameter_id, method_id, ts, value)
+                SELECT ep.id, m.id, ?, ? FROM equipment_parameter ep JOIN parameter p ON p.id = ep.parameter_id
+                JOIN equipment e ON e.id = ep.equipment_id, method m
+                WHERE e.code = 'TSN-2' AND p.code = ? AND m.code = ?
+                """, java.sql.Timestamp.from(ts), value, parameterCode, methodCode);
+    }
+
+    private JsonNode postSeries(String path, String token, String body) throws Exception {
+        HttpResponse<String> r = postJson(path, token, body);
+        assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+        JsonNode n = KafkaJson.MAPPER.readTree(r.body());
+        assertThat(n.get("errors").size()).as(r.body()).isZero();
+        return n;
+    }
+
+    private HttpResponse<String> postJson(String path, String token, String body) throws Exception {
+        return send(HttpRequest.newBuilder(uri(path)).header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build());
     }
 
     private static StompFrameHandler collector(List<String> sink) {

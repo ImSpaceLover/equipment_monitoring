@@ -1,370 +1,330 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, Col, DatePicker, Empty, Row, Segmented, Space, Spin, Tabs, Typography } from 'antd';
-import type { Dayjs } from 'dayjs';
-import { diagApi, EquipmentState, MlPoint, SeriesPoint, ThermalHistory } from '../../api/endpoints';
-import { useTopic } from '../../hooks/useTopic';
-import { useWarnings, warningSummary } from '../../hooks/useWarnings';
-import TimeChart, { ChartSeries } from '../../components/TimeChart';
-import { pickerTime, fromPicker, fmtMsk } from '../../utils/format';
-import { MlExplainerPanel } from '../../components/MlExplainer';
-import TsnCard from './TsnCard';
-import WarningsFeed from './WarningsFeed';
+// «Мониторинг ТСН» (Cobalt) — coordinator of the engineer workspace. Fleet table on top, the selected unit's
+// current warnings and trends below. State lives in ONE reducer (monitor/state.ts); request results in hooks.
+// The previous screen stays at /engineer/classic (feature flag VITE_ENGINEER_UI=classic restores it at /engineer).
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { App, ConfigProvider, Select } from 'antd';
+import { useAuth } from '../../auth';
+import { useStompStatus, useTopic } from '../../hooks/useTopic';
+import { mergeWarning } from '../../hooks/useWarnings';
 import { eqLabel } from '../../utils/labels';
-import ExplainModal from './ExplainModal';
+import { AnnouncerProvider, useAnnounce } from './monitor/components/Announcer';
+import FleetTable from './monitor/components/FleetTable';
+import FleetToolbar, { sortFieldsOf } from './monitor/components/FleetToolbar';
+import MonitorHeader, { ConnectionState, ViewActions } from './monitor/components/MonitorHeader';
+import ParameterDrawer, { Draft, EditorTab } from './monitor/components/ParameterDrawer';
+import PlotModal from './monitor/components/PlotModal';
+import TrendOverview from './monitor/components/TrendOverview';
+import WarningStrip from './monitor/components/WarningStrip';
+import { useOpenLayers } from './monitor/components/layers';
+import { deriveFleet, locateSelection, paginate } from './monitor/fleet';
+import { useEquipmentContext, useSeries, useSnapshot, useStableOrder } from './monitor/hooks';
+import { applyLive, LiveMessage } from './monitor/live';
+import { isSignalKey, SignalKey } from './monitor/registry';
+import { OVERVIEW_WINDOW, overviewRequest } from './monitor/series';
+import { clickSort, describeSort, SortField, SortKey } from './monitor/sorting';
+import { currentLayout, initialState, isHistorical, monitorReducer, resolveWindow, StatusTab, visiblePlots } from './monitor/state';
+import type { MonitorWarning } from './monitor/types';
+import { useAck } from './monitor/useAck';
+import {
+  builtin, BuiltinId, isModified, newViewId, PAGE_SIZES, PageSize, sanitizeLayout, startupLayout, toStoredView,
+  viewDefinition, viewName, ViewPersistence, ViewStore,
+} from './monitor/views';
+import './monitor/cobalt.css';
 
-type LiveMsg = Record<string, unknown> & { type?: string };
-
-const DAY_MS = 24 * 3600_000;
-
-/** One subscription per equipment (hooks need a fixed count, so one component each). */
-function TelemetrySubscriber({ code, onMsg }: { code: string; onMsg: (code: string, m: LiveMsg) => void }) {
-  useTopic<LiveMsg>(`/topic/telemetry/${code}`, (m) => onMsg(code, m));
-  return null;
-}
-
-function num(v: unknown): number | null {
-  if (v === null || v === undefined || v === '') return null;
-  if (typeof v === 'boolean') return v ? 1 : 0;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
-}
-
-function appendPoint(h: ThermalHistory, key: string, t: number, v: number | null, windowMs?: number): ThermalHistory {
-  const arr = h.series[key] ? [...h.series[key]] : [];
-  const last = arr[arr.length - 1];
-  if (last && last[0] === t) arr[arr.length - 1] = [t, v];
-  else if (!last || last[0] < t) arr.push([t, v]);
-  else return h; // out of order: ignore
-  let trimmed = arr;
-  if (windowMs) {
-    const cut = t - windowMs;
-    let i = 0;
-    while (i < arr.length && arr[i][0] < cut) i++;
-    trimmed = i > 0 ? arr.slice(i) : arr;
-  }
-  return { ...h, series: { ...h.series, [key]: trimmed } };
-}
-
-export function temperatureSeries(h: ThermalHistory | null): ChartSeries[] {
-  const s = h?.series ?? {};
-  const pick = (key: string, color: string, dashed = false): ChartSeries | null =>
-    s[key] ? { key, data: s[key], color, dashed } : null;
-  return [
-    pick('THETA_H', '#d4380d'),
-    pick('TOP_OIL', '#1f5fa8'),
-    pick('THETA_O_CALC', '#722ed1', true),
-    pick('AMBIENT', '#52c41a'),
-  ].filter(Boolean) as ChartSeries[];
-}
-
-export function loadSeries(h: ThermalHistory | null): ChartSeries[] {
-  const s = h?.series ?? {};
-  const out: ChartSeries[] = [];
-  if (s.I_HV) out.push({ key: 'I_HV', name: 'Ток ВН, А', data: s.I_HV, color: '#13c2c2' });
-  if (s.V) out.push({ key: 'V', name: 'Скорость старения V', data: s.V, yAxis: 1, color: '#fa8c16' });
-  return out;
-}
-
-export const TEMP_MARKS = [
-  { y: 110, label: '110 °C', color: '#fa8c16' },
-  { y: 120, label: '120 °C предел', color: '#f5222d' },
-];
-
-export function mlSeries(points: MlPoint[]): ChartSeries[] {
-  const t = (p: MlPoint) => Date.parse(p.ts);
-  const valid = points.filter((p) => !Number.isNaN(t(p)));
-  return [
-    { key: 'measured', name: 'Измерено θo (среднее за час)', data: valid.map((p) => [t(p), num(p.measured)] as SeriesPoint), color: '#1f5fa8' },
-    { key: 'predicted', name: 'Прогноз θo (ML)', data: valid.map((p) => [t(p), num(p.predicted)] as SeriesPoint), color: '#722ed1', dashed: true },
-    { key: 'E', name: 'Расхождение E = измерено − прогноз', data: valid.map((p) => [t(p), num(p.E)] as SeriesPoint), yAxis: 1, color: '#fa541c' },
-    { key: 'level', name: 'Уровень расхождения 0–4', data: valid.map((p) => [t(p), num(p.level)] as SeriesPoint), yAxis: 1, color: '#a8071a', step: true },
-  ];
-}
+const COBALT_THEME = {
+  token: {
+    colorPrimary: '#215bcd', colorText: '#162a48', colorTextSecondary: '#566882', colorTextDescription: '#566882',
+    colorBorder: '#c9d4e5', colorBorderSecondary: '#dae2ef', colorBgLayout: '#fcfcff', borderRadius: 6, controlHeight: 40,
+    fontFamily: "'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif", fontSize: 15,
+  },
+};
 
 export default function EngineerPage() {
-  const [equipment, setEquipment] = useState<EquipmentState[]>([]);
-  const [eqLoading, setEqLoading] = useState(true);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [history, setHistory] = useState<ThermalHistory | null>(null);
-  const [histLoading, setHistLoading] = useState(false);
-  const [ml, setMl] = useState<MlPoint[]>([]);
-  const feed = useWarnings();
-  const [eqError, setEqError] = useState(false);
-  const [explain, setExplain] = useState<{ code: string; ts?: string | null } | null>(null);
-  const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
-  const [period, setPeriod] = useState<ThermalHistory | null>(null);
-  const [periodLoading, setPeriodLoading] = useState(false);
-  const [chartTab, setChartTab] = useState<string>('temp');
-  const selectedRef = useRef<string | null>(null);
-  selectedRef.current = selected;
+  const { user } = useAuth();
+  // a different user gets a fresh workspace; in-memory state is dropped on logout (the page unmounts)
+  const userId = String(user?.id ?? user?.login ?? 'anonymous');
+  return (
+    <ConfigProvider theme={COBALT_THEME}>
+      <AnnouncerProvider>
+        <Workspace key={userId} userId={userId} />
+      </AnnouncerProvider>
+    </ConfigProvider>
+  );
+}
 
-  // initial load + slow resync of cards
+function useViews(userId: string) {
+  const persistence = useMemo(() => new ViewPersistence(location.host, userId), [userId]);
+  const [store, setStore] = useState<ViewStore>(() => persistence.load());
+  const [available, setAvailable] = useState(persistence.available);
+  const save = useCallback((next: ViewStore) => {
+    setStore(next);
+    persistence.save(next);
+    setAvailable(persistence.available);
+  }, [persistence]);
+  return { store, save, available };
+}
+
+function Workspace({ userId }: { userId: string }) {
+  const { message } = App.useApp();
+  const announce = useAnnounce();
+  const views = useViews(userId);
+  const [state, dispatch] = useReducer(monitorReducer, undefined, () => initialState(startupLayout(views.store)));
+  const [drawer, setDrawer] = useState<{ open: boolean; tab: EditorTab }>({ open: false, tab: 'plots' });
+  const [sortOpen, setSortOpen] = useState(false);
+  const [plot, setPlot] = useState<SignalKey | null>(null);
+  const [hold, setHold] = useState({ focus: false, hover: false });
+  const openLayers = useOpenLayers();
+  const stomp = useStompStatus();
+
+  // ---------- data ----------
+  const snapshot = useSnapshot(state.layout.columns);
+  const snap = snapshot.data;
+  const rows = useMemo(() => snap?.rows ?? [], [snap]);
+  const modelTo = snap?.modelTo ?? null;
+  const warningsAvailable = !!snap?.warningsAvailable;
+  const context = useEquipmentContext(state.selected);
+  const range = resolveWindow(state.time, modelTo);
+  const plots = visiblePlots(state);
+  const windows = useMemo(() => (range ? overviewRequest(plots, range) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [plots.join(','), range?.from, range?.to]);
+  const series = useSeries(state.selected, windows, { live: state.time.mode === 'live' && !state.pin });
+
+  // ---------- fleet ----------
+  const fleet = useMemo(() => deriveFleet(rows, { tab: state.tab, search: state.search, sort: state.sort, warningsAvailable }),
+    [rows, state.tab, state.search, state.sort, warningsAvailable]);
+  const userKey = JSON.stringify([state.tab, state.search, state.sort, state.pageSize, state.layout.columns]);
+  const ack = useAck({
+    mergeWarning: useCallback((w: MonitorWarning) => context.setData((c) => (c ? { ...c, warnings: mergeWarning(c.warnings, w) } : c)), [context.setData]),
+    reconcile: useCallback(() => Promise.all([context.refresh(), snapshot.refresh()]), [context.refresh, snapshot.refresh]),
+    announce,
+  });
+  const ackPending = Object.values(ack.machine.entries).some((e) => e.phase === 'pending' || e.phase === 'reconciling');
+  const holding = hold.focus || hold.hover || openLayers > 0 || drawer.open || ackPending;
+  const allCodes = useMemo(() => rows.map((r) => r.equipmentId), [rows]);
+  const stable = useStableOrder(fleet.order, allCodes, userKey, holding);
+  const slice = paginate(stable.order, state.page, state.pageSize);
+  const byCode = useMemo(() => new Map(rows.map((r) => [r.equipmentId, r])), [rows]);
+  const pageRows = slice.codes.map((c) => byCode.get(c)!).filter(Boolean);
+
   useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const list = await diagApi.equipment();
-        if (!alive) return;
-        setEqError(false);
-        setEquipment((prev) =>
-          list.map((e) => {
-            const p = prev.find((x) => x.code === e.code);
-            // keep newer live values if REST is older
-            if (p?.ts && e.ts && Date.parse(p.ts) > Date.parse(e.ts)) return { ...e, ...p, name: e.name ?? p.name };
-            return { ...p, ...e, telemetry: p?.telemetry };
-          }),
-        );
-        setSelected((s) => s ?? list[0]?.code ?? null);
-      } catch {
-        if (alive) setEqError(true);
-      } finally {
-        if (alive) setEqLoading(false);
-      }
-    };
-    void load();
-    const t = setInterval(load, 60_000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, []);
+    if (slice.page !== state.page) dispatch({ type: 'setPage', page: slice.page });
+  }, [slice.page, state.page]);
 
-  // history of the selected TSN
+  // first load: the first unit in the initial order; a removed unit is never silently replaced
   useEffect(() => {
-    if (!selected) return;
-    let active = true;
-    setMl([]);
-    setHistLoading(true);
-    setHistory(null);
-    diagApi
-      .thermalHistory(selected, { hours: 24 })
-      .then((h) => { if (active) setHistory(h); })
-      .catch(() => { if (active) setHistory({ series: {} }); })
-      .finally(() => { if (active) setHistLoading(false); });
-    diagApi
-      .mlHistory(selected, 48)
-      .then((rows) => { if (active) setMl(rows); })
-      .catch(() => { if (active) setMl([]); });
-    setPeriod(null);
-    return () => { active = false; };
-  }, [selected]);
-
-  const onLive = useCallback((code: string, m: LiveMsg) => {
-    if (!m || typeof m !== 'object') return;
-    const type = m.type ?? ('thetaH' in m ? 'thermal' : 'E' in m ? 'ml' : 'telemetry');
-    const ts = typeof m.ts === 'string' ? m.ts : undefined;
-    const t = ts ? Date.parse(ts) : NaN;
-    setEquipment((list) =>
-      list.map((e) => {
-        if (e.code !== code) return e;
-        if (type === 'thermal') {
-          if (e.ts && ts && Date.parse(e.ts) > t) return e;
-          return {
-            ...e,
-            ts: ts ?? e.ts,
-            thetaO: num(m.thetaO),
-            thetaOSource: (m.thetaOSource as string) ?? e.thetaOSource,
-            thetaH: num(m.thetaH),
-            V: num(m.V),
-            L: num(m.L),
-            remainingLifeH: num(m.remainingLifeH),
-            remainingLifePct: num(m.remainingLifePct) ?? e.remainingLifePct,
-            ambient: num(m.thetaA) ?? e.ambient,
-            k: num(m.k),
-          };
-        }
-        if (type === 'ml') {
-          return {
-            ...e,
-            ml: {
-              E: num(m.E),
-              fit: num(m.fit),
-              level: num(m.level),
-              modelVersion: (m.modelVersion as string) ?? e.ml?.modelVersion,
-              ts: ts ?? null,
-              predicted: num(m.predicted),
-              measured: num(m.measured),
-            },
-          };
-        }
-        const pc = m.parameterCode as string | undefined;
-        if (!pc) return e;
-        return {
-          ...e,
-          telemetry: {
-            ...(e.telemetry ?? {}),
-            [pc]: { value: num(m.value), validity: m.validity as string, ts, reasonCode: m.reasonCode as string | null },
-          },
-        };
-      }),
-    );
-    if (code !== selectedRef.current || Number.isNaN(t)) return;
-    if (type === 'thermal') {
-      setHistory((h) => {
-        if (!h) return h;
-        let n = appendPoint(h, 'THETA_H', t, num(m.thetaH), DAY_MS);
-        if (m.thetaOCalc !== undefined) n = appendPoint(n, 'THETA_O_CALC', t, num(m.thetaOCalc), DAY_MS);
-        if (m.V !== undefined) n = appendPoint(n, 'V', t, num(m.V), DAY_MS);
-        return n;
-      });
-    } else if (type === 'ml') {
-      setMl((list) => {
-        const p: MlPoint = { ts: ts!, predicted: num(m.predicted), measured: num(m.measured), E: num(m.E), fit: num(m.fit), level: num(m.level) };
-        const rest = list.filter((x) => x.ts !== ts);
-        return [...rest, p].slice(-500);
-      });
-    } else {
-      const pc = m.parameterCode as string | undefined;
-      if (pc && ['TOP_OIL', 'AMBIENT', 'I_HV'].includes(pc))
-        setHistory((h) => (h ? appendPoint(h, pc, t, num(m.value), DAY_MS) : h));
+    if (!snap) return;
+    if (!state.selected && !state.selectionLost && fleet.order.length) dispatch({ type: 'select', code: fleet.order[0] });
+    else if (state.selected && !byCode.has(state.selected)) {
+      dispatch({ type: 'selectionLost', code: state.selected });
+      announce(`${eqLabel(state.selected)} больше недоступен. Выберите другой ТСН`);
     }
-  }, []);
+  }, [snap, state.selected, state.selectionLost, fleet.order, byCode, announce]);
 
-  const loadPeriod = async () => {
-    if (!selected || !range) return;
-    setPeriodLoading(true);
-    try {
-      const data = await diagApi.thermalHistory(selected, { from: fromPicker(range[0]).toISOString(), to: fromPicker(range[1]).toISOString() });
-      if (selected === selectedRef.current) setPeriod(data);
-    } finally {
-      setPeriodLoading(false);
+  // ---------- live ----------
+  useTopic<LiveMessage>(state.selected ? `/topic/telemetry/${state.selected}` : null, (m) => {
+    const code = state.selected;
+    if (!code) return;
+    snapshot.setData((s) => (s ? applyLive(s, code, m) : s));
+    series.invalidate();
+  });
+  const warnTimer = useRef<ReturnType<typeof setTimeout>>();
+  useTopic<MonitorWarning>('/topic/warnings', (w) => {
+    // warning changes are never deferred: counts are re-read at once, the selected unit's strip too
+    if (w && w.status === 'active' && w.id != null) announce(`Предупреждение ${eqLabel(w.equipmentId)}, уровень ${w.level ?? '—'}`);
+    if (w?.equipmentId && w.equipmentId === state.selected) {
+      context.setData((c) => (c ? { ...c, warnings: mergeWarning(c.warnings, w) } : c));
     }
+    clearTimeout(warnTimer.current);
+    warnTimer.current = setTimeout(() => {
+      void snapshot.refresh();
+      void context.refresh();
+    }, 150);
+  });
+  useTopic('/topic/health', () => {
+    clearTimeout(warnTimer.current);
+    warnTimer.current = setTimeout(() => void snapshot.refresh(), 500);
+  });
+  useEffect(() => () => clearTimeout(warnTimer.current), []);
+
+  // ---------- views ----------
+  const layout = currentLayout(state);
+  const def = viewDefinition(state.view, views.store);
+  const modified = isModified(layout, def);
+  const lastSaved = useRef('');
+  useEffect(() => {
+    // remember the last applied layout (used at the next login unless a startup view is chosen)
+    const key = JSON.stringify([state.view, layout]);
+    if (key === lastSaved.current) return;
+    lastSaved.current = key;
+    views.save({ ...views.store, last: { ref: state.view, layout } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.view, JSON.stringify(layout)]);
+
+  const viewActions: ViewActions = {
+    applyBuiltin: (id: BuiltinId) => {
+      const b = builtin(id);
+      dispatch({ type: 'applyView', ref: `builtin:${id}`, layout: b.layout, plotsOnly: b.plotsOnly });
+      announce(`Вид «${b.name}»`);
+    },
+    applyPersonal: (id) => {
+      const v = views.store.views.find((x) => x.id === id);
+      if (!v) return;
+      dispatch({ type: 'applyView', ref: `user:${id}`, layout: sanitizeLayout(v), plotsOnly: false });
+      announce(`Вид «${v.name}»`);
+    },
+    saveAs: (name, startup) => {
+      const id = newViewId();
+      const next = { ...views.store, views: [...views.store.views, { id, ...toStoredView(name, layout) }], startupViewId: startup ? id : views.store.startupViewId };
+      views.save(next);
+      dispatch({ type: 'markView', ref: `user:${id}` });
+      message.success(views.available ? `Вид «${name.trim()}» сохранён в этом браузере` : 'Настройки действуют до закрытия страницы');
+    },
+    update: (id) => {
+      views.save({ ...views.store, views: views.store.views.map((v) => (v.id === id ? { id, ...toStoredView(v.name, layout) } : v)) });
+      message.success('Вид обновлён');
+    },
+    rename: (id, name) => views.save({ ...views.store, views: views.store.views.map((v) => (v.id === id ? { ...v, name: name.trim() } : v)) }),
+    remove: (id) => {
+      views.save({ ...views.store, views: views.store.views.filter((v) => v.id !== id), startupViewId: views.store.startupViewId === id ? null : views.store.startupViewId });
+      if (state.view === `user:${id}`) dispatch({ type: 'markView', ref: 'builtin:overview' });
+      message.success('Вид удалён');
+    },
+    setStartup: (id) => {
+      views.save({ ...views.store, startupViewId: id });
+      message.success(id ? 'Вид будет открываться при входе' : 'При входе откроется последний применённый вид');
+    },
+    reset: () => {
+      dispatch({ type: 'resetView' });
+      announce('Вид «Обзор». Фильтры сброшены');
+    },
   };
 
-  // default period = 7 days up to the latest data timestamp (model time)
-  useEffect(() => {
-    if (range) return;
-    const eq = equipment.find((e) => e.code === selected);
-    const end = history?.to ? pickerTime(history.to) : eq?.ts ? pickerTime(eq.ts) : null;
-    if (end?.isValid()) setRange([end.subtract(7, 'day'), end]);
-  }, [history, equipment, selected, range]);
+  // ---------- handlers ----------
+  const onSort = (field: SortField, additive: boolean) => {
+    const r = clickSort(state.sort, field, additive);
+    if (r.overflow) {
+      message.info('Можно выбрать два поля');
+      setSortOpen(true);
+      return;
+    }
+    dispatch({ type: 'setSort', sort: r.keys });
+    announce(describeSort(r.keys));
+  };
+  const setSort = (s: SortKey[]) => {
+    dispatch({ type: 'setSort', sort: s });
+    announce(describeSort(s));
+  };
+  const select = (code: string) => {
+    if (code === state.selected) return;
+    dispatch({ type: 'select', code });
+    announce(`Выбран ${eqLabel(code)}`);
+  };
+  const applyDraft = (d: Draft) => {
+    const before = state.sort;
+    dispatch({ type: 'applyLayout', plots: d.plots, columns: d.columns });
+    setDrawer((x) => ({ ...x, open: false }));
+    const dropped = before.filter((k) => k.key !== 'equipment' && k.key !== 'status' && !d.columns.includes(k.key as never));
+    announce(`Применено: графиков ${d.plots.length}, столбцов ${d.columns.length}${dropped.length ? '. Сортировка по скрытому столбцу снята' : ''}`);
+  };
+  const openEventPeriod = (w: MonitorWarning) => {
+    const reveal: SignalKey[] = w.source === 'ml' || w.ruleCode === 'ML_RESIDUAL_LEVEL' ? ['E', 'ML_RESIDUAL_LEVEL']
+      : isSignalKey(w.ruleCode) ? [w.ruleCode] : [];
+    dispatch({ type: 'openEventPeriod', center: w.evidenceHour ?? w.raisedAt ?? modelTo ?? '', modelTo, reveal });
+    document.getElementById('trends')?.focus();
+    announce(`Период события ${eqLabel(w.equipmentId)}`);
+  };
 
-  const sel = equipment.find((e) => e.code === selected);
-  const tempSeries = useMemo(() => temperatureSeries(history), [history]);
-  const ldSeries = useMemo(() => loadSeries(history), [history]);
-  const mlS = useMemo(() => mlSeries(ml), [ml]);
-  const periodTemp = useMemo(() => temperatureSeries(period), [period]);
+  const location = locateSelection(rows, state.selected, { ...state, warningsAvailable });
+  const offPage = state.selected && location?.present && !slice.codes.includes(state.selected);
+  const filtersActive = !!state.search.trim() || state.tab !== 'all';
+  const connection: ConnectionState = snapshot.error && !snap ? 'offline' : snapshot.error ? 'offline'
+    : stomp === 'connected' ? 'live' : snap ? 'polling' : 'connecting';
+  const selectedRow = state.selected ? byCode.get(state.selected) : undefined;
+  const contextUnknown = !!context.error || (!!context.data && !context.data.warningsAvailable);
 
   return (
-    <div className="page-stack">
-      {equipment.map((e) => (
-        <TelemetrySubscriber key={e.code} code={e.code} onMsg={onLive} />
-      ))}
-      {eqError && <Alert type="warning" showIcon message="Не удалось обновить состояние ТСН. Проверьте время последнего расчёта." />}
-      <Spin spinning={eqLoading}>
-        <Row gutter={[16, 16]}>
-          {equipment.length === 0 && !eqLoading && (
-            <Col span={24}>
-              <Card>
-                <Empty description="Нет данных о состоянии ТСН" />
-              </Card>
-            </Col>
-          )}
-          {equipment.map((e) => (
-            <Col xs={24} lg={12} key={e.code}>
-              <TsnCard
-                eq={e}
-                summary={feed.available ? warningSummary(feed.warnings, e.code) : undefined}
-                selected={e.code === selected}
-                onSelect={() => setSelected(e.code)}
-                onExplain={() => setExplain({ code: e.code, ts: e.ts })}
-              />
-            </Col>
-          ))}
-        </Row>
-      </Spin>
+    <div className="cobalt" data-testid="cobalt">
+      <MonitorHeader connection={connection} lastSuccess={snapshot.lastSuccess} modelTo={modelTo} viewRef={state.view}
+        viewName={viewName(state.view, views.store)} modified={modified} store={views.store} storageAvailable={views.available}
+        actions={viewActions} />
 
-      <WarningsFeed feed={feed} />
+      <FleetToolbar tab={state.tab} counts={fleet.counts} search={state.search} optionalColumns={state.layout.columns.length}
+        sort={state.sort} sortFields={sortFieldsOf(state.layout.columns)} sortOpen={sortOpen} slice={slice}
+        onTab={(t: StatusTab) => dispatch({ type: 'setTab', tab: t })} onSearch={(q) => dispatch({ type: 'setSearch', search: q })}
+        onColumns={() => setDrawer({ open: true, tab: 'columns' })} onSort={setSort} onSortOpen={setSortOpen}
+        onPage={(page) => dispatch({ type: 'setPage', page })} />
 
-      <Card
-        title={
-          <Space wrap>
-            Графики
-            {equipment.length > 1 && (
-              <Segmented
-                options={equipment.map((e) => ({ label: eqLabel(e.code), value: e.code }))}
-                value={selected ?? undefined}
-                onChange={(v) => setSelected(String(v))}
-              />
-            )}
-          </Space>
-        }
-        extra={
-          <Typography.Text type="secondary">
-            Время модели {chartTab === 'ml' ? fmtMsk(ml[ml.length - 1]?.ts)
-              : chartTab === 'period' ? (period ? fmtMsk(period.to) : '') : fmtMsk(sel?.ts ?? history?.to)}
-          </Typography.Text>
-        }
-      >
-        <Tabs
-          activeKey={chartTab}
-          onChange={setChartTab}
-          items={[
-            {
-              key: 'temp',
-              label: 'Температуры (24 ч)',
-              children: tempSeries.length || histLoading ? (
-                <TimeChart series={tempSeries} loading={histLoading} markLines={TEMP_MARKS} />
-              ) : (
-                <Empty description="Нет данных за последние 24 ч" />
-              ),
-            },
-            {
-              key: 'load',
-              label: 'Нагрузка и старение (24 ч)',
-              children: ldSeries.length ? (
-                <TimeChart series={ldSeries} yNames={['А', 'V']} loading={histLoading} />
-              ) : (
-                <Empty description="Нет данных" />
-              ),
-            },
-            {
-              key: 'ml',
-              label: 'ML-модель (48 ч)',
-              children: (
-                <>
-                  <MlExplainerPanel fit={ml[ml.length - 1]?.fit} />
-                  {ml.length ? (
-                    <TimeChart series={mlS} yNames={['°C', 'E, °C; уровень']} />
-                  ) : (
-                    <Empty description="Нет результатов ML-модели" />
-                  )}
-                </>
-              ),
-            },
-            {
-              key: 'period',
-              label: 'За период',
-              children: (
-                <>
-                  <Space style={{ marginBottom: 12 }} wrap>
-                    <DatePicker.RangePicker
-                      showTime
-                      format="DD.MM.YYYY HH:mm [МСК]"
-                      value={range}
-                      onChange={(v) => setRange(v && v[0] && v[1] ? [v[0], v[1]] : null)}
-                    />
-                    <Button type="primary" onClick={loadPeriod} loading={periodLoading} disabled={!range}>
-                      Показать
-                    </Button>
-                  </Space>
-                  {period ? (
-                    periodTemp.length ? (
-                      <TimeChart series={periodTemp} markLines={TEMP_MARKS} loading={periodLoading} />
-                    ) : (
-                      <Empty description="Нет данных за период" />
-                    )
-                  ) : (
-                    <Empty description="Выберите период и нажмите «Показать»" />
-                  )}
-                </>
-              ),
-            },
-          ]}
-        />
-      </Card>
+      <div className="cb-filterline">
+        {snapshot.error != null && (
+          <span role="alert" style={{ color: '#b6351a' }}>
+            Не удалось обновить данные парка{snapshot.lastSuccess ? ` · последнее обновление ${new Date(snapshot.lastSuccess).toLocaleTimeString('ru-RU')}` : ''}.{' '}
+            <button type="button" className="link-btn" onClick={() => void snapshot.refresh()}>Повторить</button>
+          </span>
+        )}
+        {filtersActive && <span data-testid="found">Найдено {fleet.filteredCount} из {fleet.counts.all}</span>}
+        {filtersActive && <button type="button" className="link-btn" onClick={() => dispatch({ type: 'clearFilters' })}>Сбросить фильтры</button>}
+        {stable.pending && (
+          <span className="pending" role="status">Порядок изменился · <button type="button" className="link-btn" onClick={stable.apply}>Обновить</button></span>
+        )}
+        {!snap?.warningsAvailable && snap && <span style={{ color: '#99550c' }}>Состояние предупреждений неизвестно</span>}
+        {state.selected && <button type="button" className="link-btn" onClick={() => document.getElementById('trends')?.focus()}>К графикам</button>}
+      </div>
 
-      <ExplainModal code={explain?.code ?? null} ts={explain?.ts} onClose={() => setExplain(null)} />
+      <FleetTable rows={pageRows} columns={state.layout.columns} sort={state.sort} selected={state.selected} modelTo={modelTo}
+        warningsAvailable={warningsAvailable} eventHour={snap?.eventHour} loading={snapshot.loading && !snap}
+        empty={snap && !rows.length ? 'Нет доступных ТСН' : (
+          <>Ничего не найдено. <button type="button" className="link-btn" onClick={() => dispatch({ type: 'clearFilters' })}>Сбросить фильтры</button></>
+        )}
+        onSort={onSort} onSelect={select} onHoldChange={(kind, on) => setHold((h) => (h[kind] === on ? h : { ...h, [kind]: on }))} />
+
+      <div className="cb-tablefoot">
+        <span>
+          Строк на странице{' '}
+          <Select size="small" value={state.pageSize} aria-label="Строк на странице" style={{ width: 72 }}
+            options={PAGE_SIZES.map((n) => ({ value: n, label: String(n) }))} onChange={(n: PageSize) => dispatch({ type: 'setPageSize', pageSize: n })} />
+        </span>
+        <span>{slice.pageCount > 1 ? `Страница ${slice.page + 1} из ${slice.pageCount}` : ''}</span>
+      </div>
+
+      {offPage && location?.present && (
+        <div className="cb-offpage" role="status" data-testid="offpage">
+          <span>{eqLabel(state.selected)} вне текущей страницы</span>
+          <span aria-hidden="true">·</span>
+          <button type="button" className="link-btn" onClick={() => dispatch({
+            type: 'reveal', clearSearch: location.excludedBySearch, clearTab: location.excludedByTab, page: location.targetPage,
+          })}>Показать</button>
+        </div>
+      )}
+      {state.selectionLost && (
+        <div className="cb-offpage" role="alert">{eqLabel(state.selectionLost)} больше недоступен. Выберите другой ТСН в таблице.</div>
+      )}
+
+      {state.selected && (
+        <WarningStrip equipmentId={state.selected} context={context.data} unknown={contextUnknown || !warningsAvailable} loading={context.loading}
+          historical={isHistorical(state)} ack={ack.machine} onAck={(w, h) => ack.request(w, h)} onConfirm={ack.confirm} onCancel={ack.cancel}
+          onDismiss={ack.dismiss} onOpenEventPeriod={openEventPeriod} />
+      )}
+
+      {state.selected && (
+        <TrendOverview equipmentId={state.selected} context={context.data} plots={plots} revealed={state.revealed}
+          plotCount={state.layout.plots.length} time={state.time} range={range} series={series.data}
+          loading={series.loading} error={series.error}
+          onDuration={(m) => dispatch({ type: 'setDuration', minutes: m })} onReturnLive={() => dispatch({ type: 'returnLive' })}
+          onOpenEditor={() => setDrawer({ open: true, tab: 'plots' })} onOpenPlot={setPlot} onRetry={() => void series.refetch()}
+          onToTable={() => document.getElementById('fleet-table')?.focus()} />
+      )}
+
+      <ParameterDrawer open={drawer.open} tab={drawer.tab} onTab={(t) => setDrawer((d) => ({ ...d, tab: t }))}
+        value={state.layout} sort={state.sort} overridden={Object.values(state.overrides).map((o) => o.key)}
+        equipmentId={state.selected} extents={context.data?.extents}
+        onApply={applyDraft} onClose={() => setDrawer((d) => ({ ...d, open: false }))} />
+
+      {state.selected && (
+        <PlotModal k={plot} equipmentId={state.selected} activeCount={selectedRow?.activeCount ?? null}
+          series={series.data?.series.find((s) => s.key === plot && s.windowId === OVERVIEW_WINDOW)} range={range} onClose={() => setPlot(null)} />
+      )}
+      {!state.selected && snap && !rows.length && <div className="cb-offpage">Нет доступных ТСН</div>}
     </div>
   );
 }

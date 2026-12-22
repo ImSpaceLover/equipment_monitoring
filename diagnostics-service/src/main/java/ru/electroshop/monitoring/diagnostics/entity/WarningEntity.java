@@ -41,6 +41,11 @@ public class WarningEntity {
     private Integer ackUserId;
     @Column(name = "ack_at")
     private Instant ackAt;
+    /** ML warnings: model hour and version of the ml_evidence row that raised or escalated the warning (V6). */
+    @Column(name = "evidence_hour")
+    private Instant evidenceHour;
+    @Column(name = "evidence_model_version")
+    private String evidenceModelVersion;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -70,4 +75,8 @@ public class WarningEntity {
     public void setAckUserId(Integer ackUserId) { this.ackUserId = ackUserId; }
     public Instant getAckAt() { return ackAt; }
     public void setAckAt(Instant ackAt) { this.ackAt = ackAt; }
+    public Instant getEvidenceHour() { return evidenceHour; }
+    public void setEvidenceHour(Instant evidenceHour) { this.evidenceHour = evidenceHour; }
+    public String getEvidenceModelVersion() { return evidenceModelVersion; }
+    public void setEvidenceModelVersion(String evidenceModelVersion) { this.evidenceModelVersion = evidenceModelVersion; }
 }
