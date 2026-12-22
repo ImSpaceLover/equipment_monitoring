@@ -16,6 +16,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Read model of the engineer monitor (Cobalt API-01..03): set-based, parameterized queries over measurement,
@@ -312,9 +313,11 @@ public class MonitorRepository {
 
     /** First / last evidence hour of one unit, or null. */
     public Span evidenceSpan(int equipmentId) {
+        // aggregate without rows returns one row of NULLs; a null list element would break findFirst()
         return jdbc.query("SELECT min(hour_start), max(hour_start) FROM ml_evidence WHERE equipment_id = ?",
-                (rs, i) -> rs.getTimestamp(1) == null ? null : new Span(ts(rs, 1), ts(rs, 2)), equipmentId)
-                .stream().findFirst().orElse(null);
+                        (rs, i) -> Optional.ofNullable(rs.getTimestamp(1) == null ? null : new Span(ts(rs, 1), ts(rs, 2))),
+                        equipmentId)
+                .stream().findFirst().flatMap(o -> o).orElse(null);
     }
 
     /** Evidence linked to warnings (warning.evidence_hour / evidence_model_version), keyed by warning id. */

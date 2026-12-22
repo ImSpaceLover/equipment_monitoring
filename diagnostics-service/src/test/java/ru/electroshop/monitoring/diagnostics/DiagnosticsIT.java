@@ -615,6 +615,11 @@ class DiagnosticsIT {
         assertThat(cnt.get(1).get("value").asInt()).isEqualTo(1);
         assertThat(cnt.get(2).get("value").isNull()).isTrue();            // old producer
 
+        // ---- context of a unit without any ML evidence (fresh installation, warm-up): no 500
+        jdbc.update("DELETE FROM ml_evidence WHERE equipment_id = (SELECT id FROM equipment WHERE code = 'TSN-1')");
+        HttpResponse<String> noEvidence = get("/api/diagnostics/monitor/TSN-1/context", engineer);
+        assertThat(noEvidence.statusCode()).as(noEvidence.body()).isEqualTo(200);
+
         // ---- context: complete counts, keyset pages, linked evidence
         HttpResponse<String> ctxResp = get("/api/diagnostics/monitor/TSN-2/context", engineer);
         assertThat(ctxResp.statusCode()).as(ctxResp.body()).isEqualTo(200);
